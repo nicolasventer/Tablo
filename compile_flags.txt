@@ -10,5 +10,4 @@
 -Wnull-dereference
 -Wno-gnu-zero-variadic-macro-arguments
 -Wno-c2y-extensions
--Ilib/include
--Icommon/include
+-Iinclude

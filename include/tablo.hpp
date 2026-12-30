@@ -1,0 +1,1014 @@
+#pragma once
+
+#include <algorithm>
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+#include <stdexcept>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+namespace tablo
+{
+
+	namespace EBorderFlag
+	{
+		enum Type : uint8_t
+		{
+			NONE = 0,
+			INSIDE_X = 1U << 0,
+			INSIDE_Y = 1U << 1,
+			OUTSIDE_X = 1U << 2,
+			OUTSIDE_Y = 1U << 3,
+			X = INSIDE_X | OUTSIDE_X,
+			Y = INSIDE_Y | OUTSIDE_Y,
+			INSIDE = INSIDE_X | INSIDE_Y,
+			OUTSIDE = OUTSIDE_X | OUTSIDE_Y,
+			ALL = INSIDE | OUTSIDE
+		};
+	} // namespace EBorderFlag
+
+	namespace EDoubleBorderFlag
+	{
+		enum Type : uint8_t
+		{
+			NONE = 0,
+			FIRST_ROW = 1U << 0,
+			FIRST_COL = 1U << 1,
+			LAST_ROW = 1U << 2,
+			LAST_COL = 1U << 3
+		};
+	} // namespace EDoubleBorderFlag
+
+	enum class EDirection : uint8_t
+	{
+		ROW,
+		COLUMN
+	};
+
+	using Vector1D = std::vector<std::optional<std::string>>;
+	using Vector2D = std::vector<Vector1D>;
+
+	class Error : public std::runtime_error
+	{
+	public:
+		// Construct a Tablo error with the given message.
+		explicit Error(std::string const& message);
+	};
+
+	class Settings
+	{
+	public:
+		// Create settings with default borders, direction, and empty data.
+		Settings() noexcept;
+
+		// Set which table rules are drawn.
+		Settings& table_border(uint8_t value);
+		// Set which inner edges use double-line glyphs.
+		Settings& double_border(uint8_t value);
+		// Set whether 1D data is laid out as a row or a column.
+		Settings& direction(EDirection value);
+		// Store a copy of 1D table data.
+		Settings& with_data(Vector1D const& data);
+		// Store a copy of 2D table data.
+		Settings& with_data(Vector2D const& data);
+
+		// Return the current border-rule flags.
+		[[nodiscard]] uint8_t table_border() const noexcept;
+		// Return the current double-border flags.
+		[[nodiscard]] uint8_t double_border() const noexcept;
+		// Return the current 1D layout direction.
+		[[nodiscard]] EDirection direction() const noexcept;
+
+		// Render the stored data to a table string.
+		std::string to_string() const;
+		// Render the given 2D data without replacing stored data.
+		std::string to_string_with_data(Vector2D const& data) const;
+
+	private:
+		uint8_t table_border_ = EBorderFlag::ALL;
+		uint8_t double_border_ = EDoubleBorderFlag::NONE;
+		EDirection direction_ = EDirection::ROW;
+		Vector1D data_1d_;
+		Vector2D data_2d_;
+		bool has_data_1d_ = false;
+		bool has_data_ = false;
+	};
+
+	// Return default settings that already hold the given 1D data.
+	Settings with_data(Vector1D const& data);
+	// Return default settings that already hold the given 2D data.
+	Settings with_data(Vector2D const& data);
+
+	// Render 2D data with default settings.
+	std::string to_string_with_data(Vector2D const& data);
+	// Render 2D data with the given settings.
+	std::string to_string_with_data(Vector2D const& data, Settings const& settings);
+
+	namespace detail
+	{
+
+		inline constexpr size_t PADDING_X = 1;
+
+		struct Cell
+		{
+			std::string text;
+			size_t row = 0;
+			size_t col = 0;
+			size_t row_span = 1;
+			size_t col_span = 1;
+		};
+
+		struct Grid
+		{
+			size_t row_count = 0;
+			size_t col_count = 0;
+			std::vector<Cell> cells;
+			std::vector<std::vector<size_t>> origin;
+		};
+
+		struct Layout
+		{
+			std::vector<size_t> col_width;
+			std::vector<size_t> row_height;
+			std::vector<std::vector<std::string>> cell_lines;
+		};
+
+		// Return true when `flags` contains `bit`.
+		bool has_flag(uint32_t flags, uint32_t bit) noexcept;
+		// Decode one UTF-8 code point starting at `index`. Writes the code point and returns the number of bytes consumed.
+		// Invalid or truncated sequences consume one byte and return that lead byte.
+		size_t decode_utf8(std::string_view text, size_t index, char32_t& codepoint);
+		// Return the terminal display width of a Unicode code point: 0 for combining or control characters, 2 for East-Asian wide
+		// or fullwidth characters, otherwise 1.
+		int codepoint_width(char32_t codepoint) noexcept;
+		// Return the terminal display width of a UTF-8 string.
+		size_t display_width(std::string_view text);
+		// Split cell text on `\n` and drop `\r`.
+		std::vector<std::string> split_lines(std::string const& text);
+		// Left-align `text` in a field of `width` columns, with one space of horizontal padding.
+		std::string pad_line(std::string_view text, size_t width);
+
+		// Turn one data row into origin cells, treating `nullopt` as a colspan continuation.
+		void expand_row(Vector1D const& row, size_t row_index, Grid& grid);
+		// Turn 1D column data into origin cells, treating `nullopt` as a rowspan continuation.
+		void expand_column(Vector1D const& data, Grid& grid);
+		// Add empty cells so every row has the same column count.
+		void pad_jagged_rows(Grid& grid);
+		// Fill the occupancy grid so each slot points at its origin cell.
+		void index_origins(Grid& grid);
+		// Build a grid from 2D data.
+		Grid make_grid(Vector2D const& data);
+		// Build a grid from 1D data using the selected direction.
+		Grid make_grid(Vector1D const& data, EDirection direction);
+
+		// Return true when the cell occupies the given row and column.
+		bool cell_covers(Cell const& cell, size_t row, size_t col) noexcept;
+		// Return the origin cell that owns the given grid slot.
+		Cell const& origin_cell(Grid const& grid, size_t row, size_t col);
+		// Return true when the cell at this slot continues into the next row.
+		bool vertical_span_crosses(Grid const& grid, size_t row, size_t col) noexcept;
+		// Return true when the cell at this slot continues into the next column.
+		bool horizontal_span_crosses(Grid const& grid, size_t row, size_t col) noexcept;
+		// Return true when a horizontal separator under `row` should be emitted.
+		bool separator_drawn(Grid const& grid, Settings const& settings, size_t row);
+
+		// Return true when a horizontal rule exists at this border row and column.
+		bool horizontal_rule_present(Grid const& grid, Settings const& settings, size_t border_row, size_t col);
+		// Return true when a vertical rule exists at this border column and row.
+		bool vertical_rule_present(Grid const& grid, Settings const& settings, size_t border_col, size_t row);
+		// Return true when the border settings reserve a vertical slot at this column edge.
+		bool vertical_slot_present(Grid const& grid, Settings const& settings, size_t border_col);
+		// Return 0, 1, or 2 for a missing, single, or double horizontal rule.
+		int horizontal_rule_weight(Grid const& grid, Settings const& settings, size_t border_row, size_t col);
+		// Return 0, 1, or 2 for a missing, single, or double vertical rule.
+		int vertical_rule_weight(Grid const& grid, Settings const& settings, size_t border_col, size_t row);
+		// Score how well a candidate box glyph matches the requested arm weights.
+		int glyph_score(int want_left,
+			int want_right,
+			int want_up,
+			int want_down,
+			int got_left,
+			int got_right,
+			int got_up,
+			int got_down) noexcept;
+		// Pick the CP437 junction glyph for the four arm weights.
+		char const* box_glyph(int left, int right, int up, int down) noexcept;
+
+		// Return the widest display line of a cell, excluding padding.
+		size_t cell_content_width(Cell const& cell);
+		// Return the drawn width of a cell, including spanned columns and skipped inner rules.
+		size_t spanned_width(Layout const& layout, Settings const& settings, Cell const& cell);
+		// Compute column widths from cell content and colspan.
+		void compute_col_widths(Grid const& grid, Settings const& settings, Layout& layout);
+		// Return the visual line index of a cell slice inside a possibly rowspaned cell.
+		size_t visual_offset(
+			Grid const& grid, Layout const& layout, Settings const& settings, Cell const& cell, size_t row, size_t line);
+		// Split cell text and compute each row height, expanding rowspan cells when needed.
+		void compute_row_heights(Grid const& grid, Settings const& settings, Layout& layout);
+
+		// Append the junction glyph for one border intersection.
+		void append_junction(std::string& out, Grid const& grid, Settings const& settings, size_t border_row, size_t border_col);
+		// Append the horizontal rule glyphs for one column.
+		void append_horizontal_rule(
+			std::string& out, Grid const& grid, Settings const& settings, Layout const& layout, size_t border_row, size_t col);
+		// Append one visual line of a cell.
+		void append_cell_slice(std::string& out,
+			Grid const& grid,
+			Settings const& settings,
+			Layout const& layout,
+			size_t row,
+			size_t col,
+			size_t line);
+		// Draw a top or bottom outer border line.
+		void draw_horizontal_border(
+			std::string& out, Grid const& grid, Settings const& settings, Layout const& layout, size_t border_row);
+		// Draw every visual line of one table row.
+		void draw_row_lines(std::string& out, Grid const& grid, Settings const& settings, Layout const& layout, size_t row);
+		// Draw the separator under a row, or the continuation of a rowspan cell.
+		void draw_separator(std::string& out, Grid const& grid, Settings const& settings, Layout const& layout, size_t row);
+
+		// Lay out the grid and return the finished table string.
+		std::string render(Grid const& grid, Settings const& settings);
+
+	} // namespace detail
+
+	// -------------------------------------------------------------------------
+	// Public implementations
+	// -------------------------------------------------------------------------
+
+	// Construct a Tablo error with the given message.
+	inline Error::Error(std::string const& message) : std::runtime_error(message) {}
+
+	// Create settings with default borders, direction, and empty data.
+	inline Settings::Settings() noexcept = default;
+
+	// Set which table rules are drawn.
+	inline Settings& Settings::table_border(uint8_t value)
+	{
+		table_border_ = value;
+		return *this;
+	}
+
+	// Set which inner edges use double-line glyphs.
+	inline Settings& Settings::double_border(uint8_t value)
+	{
+		double_border_ = value;
+		return *this;
+	}
+
+	// Set whether 1D data is laid out as a row or a column.
+	inline Settings& Settings::direction(EDirection value)
+	{
+		direction_ = value;
+		return *this;
+	}
+
+	// Store a copy of 1D table data.
+	inline Settings& Settings::with_data(Vector1D const& data)
+	{
+		data_1d_ = data;
+		data_2d_.clear();
+		has_data_1d_ = true;
+		has_data_ = true;
+		return *this;
+	}
+
+	// Store a copy of 2D table data.
+	inline Settings& Settings::with_data(Vector2D const& data)
+	{
+		data_2d_ = data;
+		data_1d_.clear();
+		has_data_1d_ = false;
+		has_data_ = true;
+		return *this;
+	}
+
+	// Return the current border-rule flags.
+	inline uint8_t Settings::table_border() const noexcept { return table_border_; }
+
+	// Return the current double-border flags.
+	inline uint8_t Settings::double_border() const noexcept { return double_border_; }
+
+	// Return the current 1D layout direction.
+	inline EDirection Settings::direction() const noexcept { return direction_; }
+
+	// Render the stored data to a table string.
+	inline std::string Settings::to_string() const
+	{
+		if (!has_data_) return {};
+		if (has_data_1d_) return detail::render(detail::make_grid(data_1d_, direction_), *this);
+		return detail::render(detail::make_grid(data_2d_), *this);
+	}
+
+	// Render the given 2D data without replacing stored data.
+	inline std::string Settings::to_string_with_data(Vector2D const& data) const
+	{
+		return detail::render(detail::make_grid(data), *this);
+	}
+
+	// Return default settings that already hold the given 1D data.
+	inline Settings with_data(Vector1D const& data)
+	{
+		Settings settings;
+		settings.with_data(data);
+		return settings;
+	}
+
+	// Return default settings that already hold the given 2D data.
+	inline Settings with_data(Vector2D const& data)
+	{
+		Settings settings;
+		settings.with_data(data);
+		return settings;
+	}
+
+	// Render 2D data with default settings.
+	inline std::string to_string_with_data(Vector2D const& data) { return Settings{}.to_string_with_data(data); }
+
+	// Render 2D data with the given settings.
+	inline std::string to_string_with_data(Vector2D const& data, Settings const& settings)
+	{
+		return settings.to_string_with_data(data);
+	}
+
+	// -------------------------------------------------------------------------
+	// Private implementations
+	// -------------------------------------------------------------------------
+
+	namespace detail
+	{
+
+		// Return true when `flags` contains `bit`.
+		inline bool has_flag(uint32_t flags, uint32_t bit) noexcept { return (flags & bit) != 0; }
+
+		// Decode one UTF-8 code point starting at `index`. Writes the code point and returns the number of bytes consumed.
+		// Invalid or truncated sequences consume one byte and return that lead byte.
+		inline size_t decode_utf8(std::string_view text, size_t index, char32_t& codepoint)
+		{
+			auto const lead = static_cast<unsigned char>(text[index]);
+			if (lead < 0x80)
+			{
+				codepoint = lead;
+				return 1;
+			}
+
+			size_t length = 0;
+			char32_t value = 0;
+			if ((lead & 0xE0) == 0xC0)
+			{
+				length = 2;
+				value = lead & 0x1F;
+			}
+			else if ((lead & 0xF0) == 0xE0)
+			{
+				length = 3;
+				value = lead & 0x0F;
+			}
+			else if ((lead & 0xF8) == 0xF0)
+			{
+				length = 4;
+				value = lead & 0x07;
+			}
+			else
+			{
+				codepoint = lead;
+				return 1;
+			}
+
+			if (index + length > text.size())
+			{
+				codepoint = lead;
+				return 1;
+			}
+
+			for (size_t i = 1; i < length; ++i)
+			{
+				auto const cont = static_cast<unsigned char>(text[index + i]);
+				if ((cont & 0xC0) != 0x80)
+				{
+					codepoint = lead;
+					return 1;
+				}
+				value = (value << 6) | (cont & 0x3F);
+			}
+
+			codepoint = value;
+			return length;
+		}
+
+		// Return the terminal display width of a Unicode code point: 0 for combining or control characters, 2 for East-Asian wide
+		// or fullwidth characters, otherwise 1.
+		inline int codepoint_width(char32_t codepoint) noexcept
+		{
+			if (codepoint == 0) return 0;
+			if (codepoint < 32 || (codepoint >= 0x7F && codepoint < 0xA0)) return 0;
+			if ((codepoint >= 0x0300 && codepoint <= 0x036F) || (codepoint >= 0x1AB0 && codepoint <= 0x1AFF)
+				|| (codepoint >= 0x1DC0 && codepoint <= 0x1DFF) || (codepoint >= 0x20D0 && codepoint <= 0x20FF)
+				|| (codepoint >= 0xFE20 && codepoint <= 0xFE2F))
+				return 0;
+			if ((codepoint >= 0x1100 && codepoint <= 0x115F) || codepoint == 0x2329 || codepoint == 0x232A
+				|| (codepoint >= 0x2E80 && codepoint <= 0xA4CF && codepoint != 0x303F)
+				|| (codepoint >= 0xAC00 && codepoint <= 0xD7A3) || (codepoint >= 0xF900 && codepoint <= 0xFAFF)
+				|| (codepoint >= 0xFE10 && codepoint <= 0xFE19) || (codepoint >= 0xFE30 && codepoint <= 0xFE6F)
+				|| (codepoint >= 0xFF00 && codepoint <= 0xFF60) || (codepoint >= 0xFFE0 && codepoint <= 0xFFE6)
+				|| (codepoint >= 0x1F300 && codepoint <= 0x1F64F) || (codepoint >= 0x1F900 && codepoint <= 0x1F9FF)
+				|| (codepoint >= 0x20000 && codepoint <= 0x3FFFD))
+				return 2;
+			return 1;
+		}
+
+		// Return the terminal display width of a UTF-8 string.
+		inline size_t display_width(std::string_view text)
+		{
+			size_t width = 0;
+			size_t index = 0;
+			while (index < text.size())
+			{
+				char32_t codepoint = 0;
+				auto const size = decode_utf8(text, index, codepoint);
+				width += static_cast<size_t>(codepoint_width(codepoint));
+				index += size;
+			}
+			return width;
+		}
+
+		// Split cell text on `\n` and drop `\r`.
+		inline std::vector<std::string> split_lines(std::string const& text)
+		{
+			std::vector<std::string> lines;
+			std::string current;
+			for (char ch : text)
+			{
+				if (ch == '\n')
+				{
+					lines.push_back(current);
+					current.clear();
+				}
+				else if (ch != '\r')
+				{
+					current.push_back(ch);
+				}
+			}
+			lines.push_back(current);
+			return lines;
+		}
+
+		// Left-align `text` in a field of `width` columns, with one space of horizontal padding.
+		inline std::string pad_line(std::string_view text, size_t width)
+		{
+			std::string out(PADDING_X, ' ');
+			out.append(text);
+			auto const used = PADDING_X + display_width(text);
+			if (used < width) out.append(width - used, ' ');
+			return out;
+		}
+
+		// Turn one data row into origin cells, treating `nullopt` as a colspan continuation.
+		inline void expand_row(Vector1D const& row, size_t row_index, Grid& grid)
+		{
+			size_t col = 0;
+			for (size_t i = 0; i < row.size(); ++i)
+			{
+				if (row[i].has_value())
+				{
+					Cell cell;
+					cell.text = *row[i];
+					cell.row = row_index;
+					cell.col = col;
+					grid.cells.push_back(std::move(cell));
+				}
+				else
+				{
+					if (grid.cells.empty() || grid.cells.back().row != row_index)
+						throw Error("tablo: colspan starts with no previous cell");
+					++grid.cells.back().col_span;
+				}
+				++col;
+			}
+			grid.col_count = std::max(col, grid.col_count);
+		}
+
+		// Turn 1D column data into origin cells, treating `nullopt` as a rowspan continuation.
+		inline void expand_column(Vector1D const& data, Grid& grid)
+		{
+			grid.row_count = data.size();
+			grid.col_count = data.empty() ? 0 : 1;
+			for (size_t row = 0; row < data.size(); ++row)
+			{
+				if (data[row].has_value())
+				{
+					Cell cell;
+					cell.text = *data[row];
+					cell.row = row;
+					cell.col = 0;
+					grid.cells.push_back(std::move(cell));
+				}
+				else
+				{
+					if (grid.cells.empty()) throw Error("tablo: rowspan starts with no previous cell");
+					++grid.cells.back().row_span;
+				}
+			}
+		}
+
+		// Add empty cells so every row has the same column count.
+		inline void pad_jagged_rows(Grid& grid)
+		{
+			std::vector<size_t> row_width(grid.row_count, 0);
+			for (Cell const& cell : grid.cells)
+			{
+				auto const end = cell.col + cell.col_span;
+				row_width[cell.row] = std::max(end, row_width[cell.row]);
+			}
+
+			for (size_t row = 0; row < grid.row_count; ++row)
+			{
+				while (row_width[row] < grid.col_count)
+				{
+					Cell cell;
+					cell.row = row;
+					cell.col = row_width[row];
+					grid.cells.push_back(std::move(cell));
+					++row_width[row];
+				}
+			}
+		}
+
+		// Fill the occupancy grid so each slot points at its origin cell.
+		inline void index_origins(Grid& grid)
+		{
+			grid.origin.assign(grid.row_count, std::vector<size_t>(grid.col_count, static_cast<size_t>(-1)));
+			for (size_t i = 0; i < grid.cells.size(); ++i)
+			{
+				Cell const& cell = grid.cells[i];
+				for (size_t r = 0; r < cell.row_span; ++r)
+				{
+					for (size_t c = 0; c < cell.col_span; ++c) grid.origin[cell.row + r][cell.col + c] = i;
+				}
+			}
+		}
+
+		// Build a grid from 2D data.
+		inline Grid make_grid(Vector2D const& data)
+		{
+			Grid grid;
+			grid.row_count = data.size();
+			for (size_t row = 0; row < data.size(); ++row) expand_row(data[row], row, grid);
+			if (grid.row_count == 0 || grid.col_count == 0) return {};
+			pad_jagged_rows(grid);
+			index_origins(grid);
+			return grid;
+		}
+
+		// Build a grid from 1D data using the selected direction.
+		inline Grid make_grid(Vector1D const& data, EDirection direction)
+		{
+			if (data.empty()) return {};
+			if (direction == EDirection::COLUMN)
+			{
+				Grid grid;
+				expand_column(data, grid);
+				index_origins(grid);
+				return grid;
+			}
+
+			Grid grid;
+			grid.row_count = 1;
+			expand_row(data, 0, grid);
+			if (grid.col_count == 0) return {};
+			index_origins(grid);
+			return grid;
+		}
+
+		// Return true when the cell occupies the given row and column.
+		inline bool cell_covers(Cell const& cell, size_t row, size_t col) noexcept
+		{
+			return row >= cell.row && row < cell.row + cell.row_span && col >= cell.col && col < cell.col + cell.col_span;
+		}
+
+		// Return the origin cell that owns the given grid slot.
+		inline Cell const& origin_cell(Grid const& grid, size_t row, size_t col) { return grid.cells[grid.origin[row][col]]; }
+
+		// Return true when the cell at this slot continues into the next row.
+		inline bool vertical_span_crosses(Grid const& grid, size_t row, size_t col) noexcept
+		{
+			if (row + 1 >= grid.row_count) return false;
+			Cell const& cell = origin_cell(grid, row, col);
+			return cell.row + cell.row_span > row + 1;
+		}
+
+		// Return true when the cell at this slot continues into the next column.
+		inline bool horizontal_span_crosses(Grid const& grid, size_t row, size_t col) noexcept
+		{
+			if (col + 1 >= grid.col_count) return false;
+			Cell const& cell = origin_cell(grid, row, col);
+			return cell.col + cell.col_span > col + 1;
+		}
+
+		// Return true when a horizontal separator under `row` should be emitted.
+		inline bool separator_drawn(Grid const& grid, Settings const& settings, size_t row)
+		{
+			if (!has_flag(settings.table_border(), EBorderFlag::INSIDE_Y)) return false;
+			if (row + 1 >= grid.row_count) return false;
+			for (size_t col = 0; col < grid.col_count; ++col)
+			{
+				if (!vertical_span_crosses(grid, row, col)) return true;
+			}
+			return false;
+		}
+
+		// Return true when a horizontal rule exists at this border row and column.
+		inline bool horizontal_rule_present(Grid const& grid, Settings const& settings, size_t border_row, size_t col)
+		{
+			uint32_t const flags = settings.table_border();
+			if (border_row == 0 || border_row == grid.row_count) return has_flag(flags, EBorderFlag::OUTSIDE_Y);
+			if (!has_flag(flags, EBorderFlag::INSIDE_Y)) return false;
+			return !vertical_span_crosses(grid, border_row - 1, col);
+		}
+
+		// Return true when a vertical rule exists at this border column and row.
+		inline bool vertical_rule_present(Grid const& grid, Settings const& settings, size_t border_col, size_t row)
+		{
+			uint32_t const flags = settings.table_border();
+			if (border_col == 0 || border_col == grid.col_count) return has_flag(flags, EBorderFlag::OUTSIDE_X);
+			if (!has_flag(flags, EBorderFlag::INSIDE_X)) return false;
+			return !horizontal_span_crosses(grid, row, border_col - 1);
+		}
+
+		// Return true when the border settings reserve a vertical slot at this column edge.
+		inline bool vertical_slot_present(Grid const& grid, Settings const& settings, size_t border_col)
+		{
+			uint32_t const flags = settings.table_border();
+			if (border_col == 0 || border_col == grid.col_count) return has_flag(flags, EBorderFlag::OUTSIDE_X);
+			return has_flag(flags, EBorderFlag::INSIDE_X);
+		}
+
+		// Return 0, 1, or 2 for a missing, single, or double horizontal rule.
+		inline int horizontal_rule_weight(Grid const& grid, Settings const& settings, size_t border_row, size_t col)
+		{
+			if (!horizontal_rule_present(grid, settings, border_row, col)) return 0;
+
+			uint32_t const flags = settings.double_border();
+			bool doubled = false;
+			if (grid.row_count > 1 && border_row == 1 && has_flag(flags, EDoubleBorderFlag::FIRST_ROW)) doubled = true;
+			if (grid.row_count > 1 && border_row + 1 == grid.row_count && has_flag(flags, EDoubleBorderFlag::LAST_ROW))
+				doubled = true;
+			return doubled ? 2 : 1;
+		}
+
+		// Return 0, 1, or 2 for a missing, single, or double vertical rule.
+		inline int vertical_rule_weight(Grid const& grid, Settings const& settings, size_t border_col, size_t row)
+		{
+			if (!vertical_rule_present(grid, settings, border_col, row)) return 0;
+
+			uint32_t const flags = settings.double_border();
+			bool doubled = false;
+			if (grid.col_count > 1 && border_col == 1 && has_flag(flags, EDoubleBorderFlag::FIRST_COL)) doubled = true;
+			if (grid.col_count > 1 && border_col + 1 == grid.col_count && has_flag(flags, EDoubleBorderFlag::LAST_COL))
+				doubled = true;
+			return doubled ? 2 : 1;
+		}
+
+		// Score how well a candidate box glyph matches the requested arm weights.
+		inline int glyph_score(int want_left,
+			int want_right,
+			int want_up,
+			int want_down,
+			int got_left,
+			int got_right,
+			int got_up,
+			int got_down) noexcept
+		{
+			int score = 0;
+			int const want[4] = {want_left, want_right, want_up, want_down};
+			int const got[4] = {got_left, got_right, got_up, got_down};
+			for (int i = 0; i < 4; ++i)
+			{
+				if (want[i] == got[i]) score += 4;
+				else if (want[i] != 0 && got[i] != 0) score += 1;
+				else if (want[i] == 0 && got[i] != 0) score -= 6;
+				else score -= 3;
+				if (want[i] < 2 && got[i] == 2) score -= 2;
+			}
+			return score;
+		}
+
+		// Pick the CP437 junction glyph for the four arm weights.
+		inline char const* box_glyph(int left, int right, int up, int down) noexcept
+		{
+			struct Glyph
+			{
+				char const* text;
+				int left;
+				int right;
+				int up;
+				int down;
+			};
+
+			static constexpr Glyph GLYPHS[] = {{"─", 1, 1, 0, 0},
+				{"│", 0, 0, 1, 1},
+				{"┌", 0, 1, 0, 1},
+				{"┐", 1, 0, 0, 1},
+				{"└", 0, 1, 1, 0},
+				{"┘", 1, 0, 1, 0},
+				{"├", 0, 1, 1, 1},
+				{"┤", 1, 0, 1, 1},
+				{"┬", 1, 1, 0, 1},
+				{"┴", 1, 1, 1, 0},
+				{"┼", 1, 1, 1, 1},
+				{"═", 2, 2, 0, 0},
+				{"║", 0, 0, 2, 2},
+				{"╔", 0, 2, 0, 2},
+				{"╗", 2, 0, 0, 2},
+				{"╚", 0, 2, 2, 0},
+				{"╝", 2, 0, 2, 0},
+				{"╠", 0, 2, 2, 2},
+				{"╣", 2, 0, 2, 2},
+				{"╦", 2, 2, 0, 2},
+				{"╩", 2, 2, 2, 0},
+				{"╬", 2, 2, 2, 2},
+				{"╒", 0, 2, 0, 1},
+				{"╓", 0, 1, 0, 2},
+				{"╕", 2, 0, 0, 1},
+				{"╖", 1, 0, 0, 2},
+				{"╘", 0, 2, 1, 0},
+				{"╙", 0, 1, 2, 0},
+				{"╛", 2, 0, 1, 0},
+				{"╜", 1, 0, 2, 0},
+				{"╞", 0, 2, 1, 1},
+				{"╟", 0, 1, 2, 2},
+				{"╡", 2, 0, 1, 1},
+				{"╢", 1, 0, 2, 2},
+				{"╤", 2, 2, 0, 1},
+				{"╥", 1, 1, 0, 2},
+				{"╧", 2, 2, 1, 0},
+				{"╨", 1, 1, 2, 0},
+				{"╪", 2, 2, 1, 1},
+				{"╫", 1, 1, 2, 2}};
+
+			if (left == 0 && right == 0 && up == 0 && down == 0) return " ";
+			if (up == 0 && down == 0) return (left == 2 || right == 2) ? "═" : "─";
+			if (left == 0 && right == 0) return (up == 2 || down == 2) ? "║" : "│";
+			if (left == 0 && right != 0 && up == 0 && down == 0) return right == 2 ? "═" : "─";
+			if (right == 0 && left != 0 && up == 0 && down == 0) return left == 2 ? "═" : "─";
+			if (up == 0 && down != 0 && left == 0 && right == 0) return down == 2 ? "║" : "│";
+			if (down == 0 && up != 0 && left == 0 && right == 0) return up == 2 ? "║" : "│";
+
+			if (up != 0 && down != 0 && up != down)
+			{
+				int const vert = up > down ? up : down;
+				up = vert;
+				down = vert;
+			}
+
+			char const* best = "┼";
+			int best_score = -1000;
+			for (Glyph const& glyph : GLYPHS)
+			{
+				int const score = glyph_score(left, right, up, down, glyph.left, glyph.right, glyph.up, glyph.down);
+				if (score > best_score)
+				{
+					best_score = score;
+					best = glyph.text;
+				}
+			}
+			return best;
+		}
+
+		// Return the widest display line of a cell, excluding padding.
+		inline size_t cell_content_width(Cell const& cell)
+		{
+			size_t width = 0;
+			for (std::string const& line : split_lines(cell.text))
+			{
+				auto const line_width = display_width(line);
+				width = std::max(line_width, width);
+			}
+			return width;
+		}
+
+		// Return the drawn width of a cell, including spanned columns and skipped inner rules.
+		inline size_t spanned_width(Layout const& layout, Settings const& settings, Cell const& cell)
+		{
+			size_t width = 0;
+			for (size_t i = 0; i < cell.col_span; ++i) width += layout.col_width[cell.col + i];
+			if (has_flag(settings.table_border(), EBorderFlag::INSIDE_X) && cell.col_span > 0) width += cell.col_span - 1;
+			return width;
+		}
+
+		// Compute column widths from cell content and colspan.
+		inline void compute_col_widths(Grid const& grid, Settings const& settings, Layout& layout)
+		{
+			layout.col_width.assign(grid.col_count, PADDING_X * 2);
+			for (Cell const& cell : grid.cells)
+			{
+				if (cell.col_span != 1) continue;
+				auto const needed = cell_content_width(cell) + (PADDING_X * 2);
+				layout.col_width[cell.col] = std::max(needed, layout.col_width[cell.col]);
+			}
+
+			for (Cell const& cell : grid.cells)
+			{
+				if (cell.col_span <= 1) continue;
+				auto const needed = cell_content_width(cell) + (PADDING_X * 2);
+				auto const available = spanned_width(layout, settings, cell);
+				if (needed > available) layout.col_width[cell.col + cell.col_span - 1] += needed - available;
+			}
+		}
+
+		// Return the visual line index of a cell slice inside a possibly rowspaned cell.
+		inline size_t visual_offset(
+			Grid const& grid, Layout const& layout, Settings const& settings, Cell const& cell, size_t row, size_t line)
+		{
+			size_t offset = 0;
+			for (size_t r = cell.row; r < row; ++r)
+			{
+				offset += layout.row_height[r];
+				if (separator_drawn(grid, settings, r)) ++offset;
+			}
+			return offset + line;
+		}
+
+		// Split cell text and compute each row height, expanding rowspan cells when needed.
+		inline void compute_row_heights(Grid const& grid, Settings const& settings, Layout& layout)
+		{
+			layout.cell_lines.resize(grid.cells.size());
+			layout.row_height.assign(grid.row_count, 1);
+
+			for (size_t i = 0; i < grid.cells.size(); ++i)
+			{
+				layout.cell_lines[i] = split_lines(grid.cells[i].text);
+				if (grid.cells[i].row_span == 1 && layout.cell_lines[i].size() > layout.row_height[grid.cells[i].row])
+					layout.row_height[grid.cells[i].row] = layout.cell_lines[i].size();
+			}
+
+			for (size_t i = 0; i < grid.cells.size(); ++i)
+			{
+				Cell const& cell = grid.cells[i];
+				if (cell.row_span <= 1) continue;
+
+				size_t available = 0;
+				for (size_t r = 0; r < cell.row_span; ++r)
+				{
+					available += layout.row_height[cell.row + r];
+					if (r + 1 < cell.row_span && separator_drawn(grid, settings, cell.row + r)) ++available;
+				}
+				if (layout.cell_lines[i].size() > available)
+					layout.row_height[cell.row + cell.row_span - 1] += layout.cell_lines[i].size() - available;
+			}
+		}
+
+		// Append the junction glyph for one border intersection.
+		inline void append_junction(
+			std::string& out, Grid const& grid, Settings const& settings, size_t border_row, size_t border_col)
+		{
+			int left = 0;
+			int right = 0;
+			int up = 0;
+			int down = 0;
+
+			if (border_col > 0) left = horizontal_rule_weight(grid, settings, border_row, border_col - 1);
+			if (border_col < grid.col_count) right = horizontal_rule_weight(grid, settings, border_row, border_col);
+			if (border_row > 0) up = vertical_rule_weight(grid, settings, border_col, border_row - 1);
+			if (border_row < grid.row_count) down = vertical_rule_weight(grid, settings, border_col, border_row);
+
+			if (up == 0 && down == 0)
+			{
+				if (vertical_slot_present(grid, settings, border_col) && (left != 0 || right != 0))
+					out += (left == 2 || right == 2) ? "═" : "─";
+				return;
+			}
+			out += box_glyph(left, right, up, down);
+		}
+
+		// Append the horizontal rule glyphs for one column.
+		inline void append_horizontal_rule(
+			std::string& out, Grid const& grid, Settings const& settings, Layout const& layout, size_t border_row, size_t col)
+		{
+			int const weight = horizontal_rule_weight(grid, settings, border_row, col);
+			char const* glyph = weight == 2 ? "═" : "─";
+			if (weight == 0) glyph = " ";
+			for (size_t i = 0; i < layout.col_width[col]; ++i) out += glyph;
+		}
+
+		// Append one visual line of a cell.
+		inline void append_cell_slice(std::string& out,
+			Grid const& grid,
+			Settings const& settings,
+			Layout const& layout,
+			size_t row,
+			size_t col,
+			size_t line)
+		{
+			Cell const& cell = origin_cell(grid, row, col);
+			auto const index = grid.origin[row][col];
+			auto const offset = visual_offset(grid, layout, settings, cell, row, line);
+			std::string const empty;
+			std::string const& txt = offset < layout.cell_lines[index].size() ? layout.cell_lines[index][offset] : empty;
+			out += pad_line(txt, spanned_width(layout, settings, cell));
+		}
+
+		// Draw a top or bottom outer border line.
+		inline void draw_horizontal_border(
+			std::string& out, Grid const& grid, Settings const& settings, Layout const& layout, size_t border_row)
+		{
+			bool any_rule = false;
+			for (size_t col = 0; col < grid.col_count; ++col)
+			{
+				if (horizontal_rule_present(grid, settings, border_row, col)) any_rule = true;
+			}
+			bool const outside_x = has_flag(settings.table_border(), EBorderFlag::OUTSIDE_X);
+			if (!any_rule && !outside_x) return;
+
+			for (size_t col = 0; col <= grid.col_count; ++col)
+			{
+				append_junction(out, grid, settings, border_row, col);
+				if (col < grid.col_count) append_horizontal_rule(out, grid, settings, layout, border_row, col);
+			}
+			out.push_back('\n');
+		}
+
+		// Draw every visual line of one table row.
+		inline void draw_row_lines(std::string& out, Grid const& grid, Settings const& settings, Layout const& layout, size_t row)
+		{
+			for (size_t line = 0; line < layout.row_height[row]; ++line)
+			{
+				for (size_t col = 0; col <= grid.col_count; ++col)
+				{
+					int const weight = (row < grid.row_count) ? vertical_rule_weight(grid, settings, col, row) : 0;
+					if (col == 0 || col == grid.col_count)
+					{
+						if (weight != 0) out += box_glyph(0, 0, weight, weight);
+					}
+					else if (weight != 0)
+					{
+						out += box_glyph(0, 0, weight, weight);
+					}
+
+					if (col < grid.col_count)
+					{
+						Cell const& cell = origin_cell(grid, row, col);
+						if (cell.col != col) continue;
+						append_cell_slice(out, grid, settings, layout, row, col, line);
+					}
+				}
+				out.push_back('\n');
+			}
+		}
+
+		// Draw the separator under a row, or the continuation of a rowspan cell.
+		inline void draw_separator(std::string& out, Grid const& grid, Settings const& settings, Layout const& layout, size_t row)
+		{
+			if (!separator_drawn(grid, settings, row)) return;
+
+			size_t const border_row = row + 1;
+			for (size_t col = 0; col <= grid.col_count; ++col)
+			{
+				append_junction(out, grid, settings, border_row, col);
+				if (col >= grid.col_count) continue;
+
+				if (vertical_span_crosses(grid, row, col))
+				{
+					Cell const& cell = origin_cell(grid, row, col);
+					if (cell.col != col) continue;
+					auto const line = layout.row_height[row];
+					append_cell_slice(out, grid, settings, layout, row, col, line);
+				}
+				else
+				{
+					append_horizontal_rule(out, grid, settings, layout, border_row, col);
+				}
+			}
+			out.push_back('\n');
+		}
+
+		// Lay out the grid and return the finished table string.
+		inline std::string render(Grid const& grid, Settings const& settings)
+		{
+			if (grid.row_count == 0 || grid.col_count == 0) return {};
+
+			Layout layout;
+			compute_col_widths(grid, settings, layout);
+			compute_row_heights(grid, settings, layout);
+
+			std::string out;
+			if (has_flag(settings.table_border(), EBorderFlag::OUTSIDE_Y)) draw_horizontal_border(out, grid, settings, layout, 0);
+
+			for (size_t row = 0; row < grid.row_count; ++row)
+			{
+				draw_row_lines(out, grid, settings, layout, row);
+				if (row + 1 < grid.row_count) draw_separator(out, grid, settings, layout, row);
+			}
+
+			if (has_flag(settings.table_border(), EBorderFlag::OUTSIDE_Y))
+				draw_horizontal_border(out, grid, settings, layout, grid.row_count);
+
+			return out;
+		}
+
+	} // namespace detail
+
+} // namespace tablo

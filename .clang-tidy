@@ -16,7 +16,9 @@ Checks: >
   -google-readability-todo,
   -hicpp-avoid-c-arrays,
   -hicpp-braces-around-statements,
+  -hicpp-signed-bitwise,
   -hicpp-vararg,
+  -bugprone-easily-swappable-parameters,
   -llvm-header-guard,
   -misc-non-private-member-variables-in-classes,
   -misc-no-recursion,
@@ -35,7 +37,7 @@ SystemHeaders: false
 FormatStyle: file
 CheckOptions:
   - key: readability-identifier-naming.VariableCase
-    value: camelBack
+    value: lower_case
   - key: readability-identifier-naming.StaticConstantCase
     value: UPPER_CASE
   - key: readability-identifier-naming.GlobalConstantCase
@@ -43,9 +45,11 @@ CheckOptions:
   - key: readability-identifier-naming.MacroDefinitionCase
     value: UPPER_CASE
   - key: readability-identifier-naming.FunctionCase
-    value: camelBack
+    value: lower_case
   - key: readability-identifier-naming.MemberCase
-    value: camelBack
+    value: lower_case
+  - key: readability-identifier-naming.PrivateMemberSuffix
+    value: _
   - key: readability-identifier-naming.ConceptCase
     value: CamelCase
   - key: readability-identifier-naming.ConceptSuffix
@@ -54,10 +58,14 @@ CheckOptions:
     value: CamelCase
   - key: readability-identifier-naming.EnumPrefix
     value: E
+  - key: readability-identifier-naming.EnumIgnoredRegexp
+    value: "^Type$"
   - key: readability-identifier-naming.EnumConstantCase
-    value: CamelCase
+    value: UPPER_CASE
   - key: readability-identifier-naming.NamespaceCase
     value: lower_case
+  - key: readability-identifier-naming.NamespaceIgnoredRegexp
+    value: "^(EBorderFlag|EDoubleBorderFlag)$"
   - key: readability-identifier-naming.TypeAliasCase
     value: CamelCase
   - key: readability-identifier-naming.ClassCase

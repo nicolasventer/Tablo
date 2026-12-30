@@ -10,6 +10,7 @@ CompileFlags:
       -Wnull-dereference
       -Wno-gnu-zero-variadic-macro-arguments
       -Wno-c2y-extensions
+      -Iinclude
     ]
   CompilationDatabase: build/
 Diagnostics:
