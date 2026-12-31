@@ -59,7 +59,7 @@ namespace tablo
 		LAST_COL = 1U << 3
 	};
 
-	enum class ESpecialCellHighlight : uint8_t
+	enum class ESpecialCellsHighlight : uint8_t
 	{
 		NONE,
 		BOLD,
@@ -143,7 +143,7 @@ namespace tablo
 		// Replace which first or last rows or columns are treated as special cells.
 		Settings& set_special_cells(ESpecialCellsFlag value);
 		// Set how special cells are highlighted. Default is BOLD.
-		Settings& set_special_cell_highlight(ESpecialCellHighlight value);
+		Settings& set_special_cells_highlight(ESpecialCellsHighlight value);
 		// Set whether 1D data is laid out as a row or a column.
 		Settings& set_direction(EDirection value);
 		// Set alignment for one column, or the table default when index is -1.
@@ -171,7 +171,7 @@ namespace tablo
 		// Return the current special-cell flags.
 		[[nodiscard]] ESpecialCellsFlag get_special_cells() const noexcept;
 		// Return the current special-cell highlight. Default is BOLD.
-		[[nodiscard]] ESpecialCellHighlight get_special_cell_highlight() const noexcept;
+		[[nodiscard]] ESpecialCellsHighlight get_special_cells_highlight() const noexcept;
 		// Return the current 1D layout direction.
 		[[nodiscard]] EDirection get_direction() const noexcept;
 		// Return the alignment for a column, or the table default when index is -1.
@@ -193,7 +193,7 @@ namespace tablo
 
 		EBorderFlag table_border_ = EBorderFlag::ALL;
 		ESpecialCellsFlag special_cells_ = ESpecialCellsFlag::NONE;
-		ESpecialCellHighlight special_cell_highlight_ = ESpecialCellHighlight::BOLD;
+		ESpecialCellsHighlight special_cells_highlight_ = ESpecialCellsHighlight::BOLD;
 		EDirection direction_ = EDirection::ROW;
 		std::map<int, EAlign> align_{{-1, EAlign::LEFT}};
 		std::map<int, CellSizeX> cell_size_x_{{-1, Fixed(0)}};
@@ -240,7 +240,7 @@ namespace tablo
 	Settings& operator|(Settings& settings, ESpecialCellsFlag value);
 
 	// Set how special cells are highlighted through `|`.
-	Settings& operator|(Settings& settings, ESpecialCellHighlight value);
+	Settings& operator|(Settings& settings, ESpecialCellsHighlight value);
 	// Set whether 1D data is laid out as a row or a column through `|`.
 	Settings& operator|(Settings& settings, EDirection value);
 	// Set the default table alignment through `|`.
@@ -342,7 +342,7 @@ namespace tablo
 		std::vector<std::string> split_lines(const std::string& text);
 		// Align `text` in a field of `width` columns, with one space of horizontal padding.
 		// Apply `highlight` to non-empty text after measuring its unstyled display width.
-		std::string pad_line(std::string_view text, size_t width, ESpecialCellHighlight highlight, EAlign align);
+		std::string pad_line(std::string_view text, size_t width, ESpecialCellsHighlight highlight, EAlign align);
 		// Convert one cell value to display text.
 		std::string cell_text(const CellData& cell);
 		// Evaluate a lazy row, or return the stored eager row.
@@ -497,9 +497,9 @@ namespace tablo
 	}
 
 	// Set how special cells are highlighted. Default is BOLD.
-	inline Settings& Settings::set_special_cell_highlight(ESpecialCellHighlight value)
+	inline Settings& Settings::set_special_cells_highlight(ESpecialCellsHighlight value)
 	{
-		special_cell_highlight_ = value;
+		special_cells_highlight_ = value;
 		return *this;
 	}
 
@@ -633,7 +633,7 @@ namespace tablo
 	inline ESpecialCellsFlag Settings::get_special_cells() const noexcept { return special_cells_; }
 
 	// Return the current special-cell highlight. Default is BOLD.
-	inline ESpecialCellHighlight Settings::get_special_cell_highlight() const noexcept { return special_cell_highlight_; }
+	inline ESpecialCellsHighlight Settings::get_special_cells_highlight() const noexcept { return special_cells_highlight_; }
 
 	// Return the current 1D layout direction.
 	inline EDirection Settings::get_direction() const noexcept { return direction_; }
@@ -759,9 +759,9 @@ namespace tablo
 	inline Settings& operator|(Settings& settings, ESpecialCellsFlag value) { return settings.add_special_cells(value); }
 
 	// Set how special cells are highlighted through `|`.
-	inline Settings& operator|(Settings& settings, ESpecialCellHighlight value)
+	inline Settings& operator|(Settings& settings, ESpecialCellsHighlight value)
 	{
-		return settings.set_special_cell_highlight(value);
+		return settings.set_special_cells_highlight(value);
 	}
 
 	// Set whether 1D data is laid out as a row or a column through `|`.
@@ -1320,7 +1320,7 @@ namespace tablo
 
 		// Align `text` in a field of `width` columns, with one space of horizontal padding.
 		// Apply `highlight` to non-empty text after measuring its unstyled display width.
-		inline std::string pad_line(std::string_view text, size_t width, ESpecialCellHighlight highlight, EAlign align)
+		inline std::string pad_line(std::string_view text, size_t width, ESpecialCellsHighlight highlight, EAlign align)
 		{
 			const auto text_width = display_width(text);
 			const auto min_used = PADDING_X + text_width;
@@ -1353,13 +1353,13 @@ namespace tablo
 			{
 				switch (highlight)
 				{
-				case ESpecialCellHighlight::BOLD:	   out += "\033[1m"; break;
-				case ESpecialCellHighlight::UNDERLINE: out += "\033[4m"; break;
-				case ESpecialCellHighlight::NONE:	   break;
+				case ESpecialCellsHighlight::BOLD:		out += "\033[1m"; break;
+				case ESpecialCellsHighlight::UNDERLINE: out += "\033[4m"; break;
+				case ESpecialCellsHighlight::NONE:		break;
 				}
 			}
 			out.append(text);
-			if (!text.empty() && highlight != ESpecialCellHighlight::NONE) out += "\033[0m";
+			if (!text.empty() && highlight != ESpecialCellsHighlight::NONE) out += "\033[0m";
 			out.append(right_spaces, ' ');
 			return out;
 		}
@@ -1906,8 +1906,8 @@ namespace tablo
 			const auto offset = visual_offset(grid, layout, settings, cell, row, line);
 			const std::string empty;
 			const std::string& txt = offset < layout.cell_lines[index].size() ? layout.cell_lines[index][offset] : empty;
-			const ESpecialCellHighlight highlight
-				= cell_is_special(grid, settings, cell) ? settings.get_special_cell_highlight() : ESpecialCellHighlight::NONE;
+			const ESpecialCellsHighlight highlight
+				= cell_is_special(grid, settings, cell) ? settings.get_special_cells_highlight() : ESpecialCellsHighlight::NONE;
 			const EAlign align = settings.get_align(static_cast<int>(cell.col));
 			out += pad_line(txt, spanned_width(layout, settings, cell), highlight, align);
 		}

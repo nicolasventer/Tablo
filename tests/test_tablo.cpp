@@ -158,7 +158,7 @@ TEST_CASE("special cell flags use only the inner edge")
 
 	CHECK(tablo::Settings{}
 			  .set_special_cells(tablo::ESpecialCellsFlag::FIRST_ROW)
-			  .set_special_cell_highlight(tablo::ESpecialCellHighlight::NONE)
+			  .set_special_cells_highlight(tablo::ESpecialCellsHighlight::NONE)
 			  .add_data(ab12)
 			  .to_string()
 		  == "┌───┬───┐\n"
@@ -169,7 +169,7 @@ TEST_CASE("special cell flags use only the inner edge")
 
 	CHECK(tablo::Settings{}
 			  .set_special_cells(tablo::ESpecialCellsFlag::FIRST_COL)
-			  .set_special_cell_highlight(tablo::ESpecialCellHighlight::NONE)
+			  .set_special_cells_highlight(tablo::ESpecialCellsHighlight::NONE)
 			  .add_data(ab12)
 			  .to_string()
 		  == "┌───╥───┐\n"
@@ -180,7 +180,7 @@ TEST_CASE("special cell flags use only the inner edge")
 
 	CHECK(tablo::Settings{}
 			  .set_special_cells(tablo::ESpecialCellsFlag::LAST_ROW)
-			  .set_special_cell_highlight(tablo::ESpecialCellHighlight::NONE)
+			  .set_special_cells_highlight(tablo::ESpecialCellsHighlight::NONE)
 			  .add_data(ab12)
 			  .to_string()
 		  == "┌───┬───┐\n"
@@ -191,7 +191,7 @@ TEST_CASE("special cell flags use only the inner edge")
 
 	CHECK(tablo::Settings{}
 			  .set_special_cells(tablo::ESpecialCellsFlag::LAST_COL)
-			  .set_special_cell_highlight(tablo::ESpecialCellHighlight::NONE)
+			  .set_special_cells_highlight(tablo::ESpecialCellsHighlight::NONE)
 			  .add_data(ab12)
 			  .to_string()
 		  == "┌───╥───┐\n"
@@ -205,7 +205,7 @@ TEST_CASE("special cells highlight with bold by default")
 {
 	tablo::Vector2D ab12 = {tablo::VectorData{"A", "B"}, tablo::VectorData{"1", "2"}};
 
-	CHECK(tablo::Settings{}.get_special_cell_highlight() == tablo::ESpecialCellHighlight::BOLD);
+	CHECK(tablo::Settings{}.get_special_cells_highlight() == tablo::ESpecialCellsHighlight::BOLD);
 	CHECK(tablo::Settings{}.get_special_cells() == tablo::ESpecialCellsFlag::NONE);
 
 	CHECK(tablo::Settings{}.set_special_cells(tablo::ESpecialCellsFlag::FIRST_ROW).add_data(ab12).to_string()
@@ -217,7 +217,7 @@ TEST_CASE("special cells highlight with bold by default")
 
 	CHECK(tablo::Settings{}
 			  .set_special_cells(tablo::ESpecialCellsFlag::FIRST_ROW)
-			  .set_special_cell_highlight(tablo::ESpecialCellHighlight::UNDERLINE)
+			  .set_special_cells_highlight(tablo::ESpecialCellsHighlight::UNDERLINE)
 			  .add_data(ab12)
 			  .to_string()
 		  == "┌───┬───┐\n"
@@ -429,26 +429,26 @@ TEST_CASE("clone copies settings independently")
 	tablo::Settings original;
 	original.set_table_border(tablo::EBorderFlag::OUTSIDE)
 		.set_special_cells(tablo::ESpecialCellsFlag::FIRST_ROW)
-		.set_special_cell_highlight(tablo::ESpecialCellHighlight::UNDERLINE)
+		.set_special_cells_highlight(tablo::ESpecialCellsHighlight::UNDERLINE)
 		.set_direction(tablo::EDirection::COLUMN)
 		.add_data(simple);
 
 	tablo::Settings copy = original.clone();
 	CHECK(copy.get_table_border() == original.get_table_border());
 	CHECK(copy.get_special_cells() == original.get_special_cells());
-	CHECK(copy.get_special_cell_highlight() == original.get_special_cell_highlight());
+	CHECK(copy.get_special_cells_highlight() == original.get_special_cells_highlight());
 	CHECK(copy.get_direction() == original.get_direction());
 	CHECK(copy.to_string() == original.to_string());
 
 	copy.set_table_border(tablo::EBorderFlag::NONE)
 		.set_special_cells(tablo::ESpecialCellsFlag::NONE)
-		.set_special_cell_highlight(tablo::ESpecialCellHighlight::NONE)
+		.set_special_cells_highlight(tablo::ESpecialCellsHighlight::NONE)
 		.set_direction(tablo::EDirection::ROW)
 		.add_data(tablo::VectorData{"x"});
 
 	CHECK(original.get_table_border() == tablo::EBorderFlag::OUTSIDE);
 	CHECK(original.get_special_cells() == tablo::ESpecialCellsFlag::FIRST_ROW);
-	CHECK(original.get_special_cell_highlight() == tablo::ESpecialCellHighlight::UNDERLINE);
+	CHECK(original.get_special_cells_highlight() == tablo::ESpecialCellsHighlight::UNDERLINE);
 	CHECK(original.get_direction() == tablo::EDirection::COLUMN);
 	CHECK(original.to_string()
 		  == "┌───────┐\n"
@@ -648,12 +648,12 @@ TEST_CASE("pipe exclusive settings call set methods")
 	tablo::Vector2D ab12 = {tablo::VectorData{"A", "B"}, tablo::VectorData{"1", "2"}};
 
 	tablo::Settings highlight;
-	highlight | tablo::ESpecialCellsFlag::FIRST_ROW | tablo::ESpecialCellHighlight::UNDERLINE | ab12;
-	CHECK(highlight.get_special_cell_highlight() == tablo::ESpecialCellHighlight::UNDERLINE);
+	highlight | tablo::ESpecialCellsFlag::FIRST_ROW | tablo::ESpecialCellsHighlight::UNDERLINE | ab12;
+	CHECK(highlight.get_special_cells_highlight() == tablo::ESpecialCellsHighlight::UNDERLINE);
 	CHECK((highlight | tablo::render())
 		  == tablo::Settings{}
 			  .set_special_cells(tablo::ESpecialCellsFlag::FIRST_ROW)
-			  .set_special_cell_highlight(tablo::ESpecialCellHighlight::UNDERLINE)
+			  .set_special_cells_highlight(tablo::ESpecialCellsHighlight::UNDERLINE)
 			  .add_data(ab12)
 			  .to_string());
 

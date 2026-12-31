@@ -3,19 +3,17 @@
 ## Description
 
 `Tablo` is a header-only C++20 library that renders typed tables for the terminal.
-You fill `VectorData`, `Vector1D`, or `Vector2D`, configure a fluent `Settings` object, and get a
-`std::string` drawn with CP437 box-drawing characters.
+It is configurable, and it returns a `std::string` drawn with CP437 box-drawing characters.
 
 ## Features
 
-- Single header: `#include <tablo.hpp>`
-- Cells as `CellData`: `bool`, `int`, `float`, `double`, `size_t`, `uint32_t`, `const char*`, `std::string`, or `std::string_view`
-- `Vector1D` is one row: either a `VectorData` or a function that returns `VectorData`
-- `std::nullopt` continues the previous cell as a colspan, or as a rowspan in 1D column mode
-- Configurable border rules through `EBorderFlag`
-- Special first or last rows or columns through `ESpecialCellsFlag`, with double-line inner edges and optional highlighting
-- Special-cell highlighting through `ESpecialCellHighlight` (`NONE`, `BOLD`, or `UNDERLINE`; default `BOLD`)
-- 1D layout as a row or a column through `EDirection`
+- Header-only library
+- Multiple cell types (`bool`, `int`, `double`, `std::string`, ...)
+- Dynamic rows through `std::function`, evaluated on each render
+- Colspan through `std::nullopt`
+- Configurable borders through `EBorderFlag`
+- First or last rows or columns highlighted through `ESpecialCellsFlag` and `ESpecialCellsHighlight` (double line, `BOLD`, or `UNDERLINE`)
+- 1D data laid out as a row or a column through `EDirection`
 - Column alignment through `EAlign` (`LEFT`, `CENTER`, or `RIGHT`; default `LEFT`)
 - Column content width through `cell_size_x`: `Fixed` (implicit from `int`, default `0`) or `Flex`
 - Column wrap through `EWrap` (`TRUNC_END`, `TRUNC_START`, `TRUNC_MIDDLE`, `WORD`, or `CHAR`; default `TRUNC_END`)
@@ -52,7 +50,7 @@ int main()
 	ready = true;
 	note = "restocked";
 
-	std::cout << settings.to_string();
+	std::cout << settings.to_string() << '\n';
 }
 ```
 
@@ -107,32 +105,7 @@ Copy [`include/tablo.hpp`](include/tablo.hpp) into your project and add its dire
 
 ## Usage
 
-```cpp
-#include <tablo.hpp>
-
-tablo::Settings settings;
-settings.set_table_border(tablo::EBorderFlag::ALL);
-settings.add_data(rows);
-std::string table = settings.to_string();
-```
-
-`add_data` inserts rows onto the settings object. The default `index` of `-1` appends. Pass `0` to insert at the front, or any index up to the current row count to insert before that row. `VectorData` is stored as one eager row. `Vector1D` stores one eager or lazy row. `Vector2D` inserts every row of the block at that index. Functions run in `to_string()`, so a later call can show updated captured values. An index below `-1` or past the current row count throws `tablo::Error`.
-
-`set_align` stores column alignment in a map. Index `-1` is the table default. A non-negative index overrides that column. `std::nullopt` removes a column override so the column falls back to the default. `std::nullopt` at `-1` resets the default to `LEFT`. The vector overload clears every column override, keeps the default, then applies each listed index. A colspan uses the origin column.
-
-`set_cell_size_x` and `set_wrap` use the same index, `nullopt`, and vector rules. `Fixed(0)` keeps a content-sized column. `Fixed(N)` with `N > 0` is an exact content width; drawn column width is `N + 2` for the current padding. `Flex(w)` keeps at least the content width. If at least one column is `Flex`, the table grows to the terminal width. `Flex` throws `tablo::Error` when `get_terminal_size()` returns `0x0`. No column shrinks below its minimum content size. If a known terminal is narrower than the table, lines are clipped: border lines are left empty at the cut, cell text ends with `...`, and the right border is omitted.
-
-`TRUNC_END`, `TRUNC_START`, and `TRUNC_MIDDLE` keep one line and insert `...`. `WORD` wraps on spaces. `CHAR` wraps by display width. A colspan uses the origin column wrap.
-
-`|` is the pipe form of the same operations on a named `Settings` object. `|` with a row or `Vector2D` always appends. Indexed insert stays on `add_data(data, index)`. `|` with `EBorderFlag` or `ESpecialCellsFlag` calls the matching `add_*` method. `|` with `ESpecialCellHighlight`, `EDirection`, `EAlign`, `CellSizeX`, or `EWrap` calls the matching `set_*` method. `|` with `std::vector<std::optional<EAlign>>`, `std::vector<std::optional<CellSizeX>>`, or `std::vector<std::optional<EWrap>>` calls the matching vector setter. `| Flex(1)` and `| Fixed(8)` work because both convert to `CellSizeX`. There is no `| int` overload. `| clone()` returns a copy. `| render()` returns the same string as `to_string()`.
-
-`const char*` and `std::string_view` cells are copied when the table is rendered. The pointed-to characters must stay valid until `to_string()`.
-
-`get_terminal_size()` returns the visible stdout terminal size. `width` and `height` are `0` when stdout is not a terminal or the query fails.
-
-On Windows, `to_string()` sets the console output code page to UTF-8 so the CP437 glyphs display correctly. Windows Terminal already uses UTF-8. In `cmd.exe` you can also run `chcp 65001`.
-
-## API
+### API
 
 Include the library with:
 
@@ -170,7 +143,7 @@ namespace tablo
 		LAST_COL = 1U << 3   // last column
 	};
 
-	enum class ESpecialCellHighlight : uint8_t
+	enum class ESpecialCellsHighlight : uint8_t
 	{
 		NONE,
 		BOLD,
@@ -235,7 +208,7 @@ namespace tablo
 	{
 	public:
 		// Create settings with default borders, direction, alignment, wrap, cell size, and empty data.
-		// Defaults: EBorderFlag::ALL, ESpecialCellsFlag::NONE, ESpecialCellHighlight::BOLD, EDirection::ROW, EAlign::LEFT,
+		// Defaults: EBorderFlag::ALL, ESpecialCellsFlag::NONE, ESpecialCellsHighlight::BOLD, EDirection::ROW, EAlign::LEFT,
 		// Fixed(0), EWrap::TRUNC_END.
 		Settings();
 
@@ -248,7 +221,7 @@ namespace tablo
 		// Replace which first or last rows or columns are treated as special cells.
 		Settings& set_special_cells(ESpecialCellsFlag value);
 		// Set how special cells are highlighted. Default is BOLD.
-		Settings& set_special_cell_highlight(ESpecialCellHighlight value);
+		Settings& set_special_cells_highlight(ESpecialCellsHighlight value);
 		// Set whether 1D data is laid out as a row or a column.
 		Settings& set_direction(EDirection value);
 		// Set alignment for one column, or the table default when index is -1.
@@ -259,12 +232,6 @@ namespace tablo
 		// Set content width for one column, or the table default when index is -1.
 		// `nullopt` removes a column override. `nullopt` at -1 resets the default to Fixed(0).
 		Settings& set_cell_size_x(std::optional<CellSizeX> value, int index = -1);
-		// Set an exact content width from `int`, converted to `Fixed`.
-		Settings& set_cell_size_x(int value, int index = -1);
-		// Set an exact content width for one column, or the table default when index is -1.
-		Settings& set_cell_size_x(Fixed value, int index = -1);
-		// Set a Flex grow weight for one column, or the table default when index is -1.
-		Settings& set_cell_size_x(Flex value, int index = -1);
 		// Replace every column override. `nullopt` leaves that column on the table default.
 		Settings& set_cell_size_x(const std::vector<std::optional<CellSizeX>>& values);
 		// Set wrap for one column, or the table default when index is -1.
@@ -282,7 +249,7 @@ namespace tablo
 		// Return the current special-cell flags.
 		[[nodiscard]] ESpecialCellsFlag get_special_cells() const noexcept;
 		// Return the current special-cell highlight. Default is BOLD.
-		[[nodiscard]] ESpecialCellHighlight get_special_cell_highlight() const noexcept;
+		[[nodiscard]] ESpecialCellsHighlight get_special_cells_highlight() const noexcept;
 		// Return the current 1D layout direction.
 		[[nodiscard]] EDirection get_direction() const noexcept;
 		// Return the alignment for a column, or the table default when index is -1.
@@ -314,12 +281,16 @@ namespace tablo
 	[[nodiscard]] TerminalSize get_terminal_size();
 
 	// Pipe tag. `| render()` calls Settings::to_string().
-	struct render_tag {};
-	render_tag render();
+	struct RenderTag
+	{
+	};
+	RenderTag render();
 
 	// Pipe tag. `| clone()` calls Settings::clone().
-	struct clone_tag {};
-	clone_tag clone();
+	struct CloneTag
+	{
+	};
+	CloneTag clone();
 
 	// Append one eager or lazy row through `|`.
 	Settings& operator|(Settings& settings, const Vector1D& data);
@@ -332,7 +303,7 @@ namespace tablo
 	Settings& operator|(Settings& settings, ESpecialCellsFlag value);
 
 	// Set how special cells are highlighted through `|`.
-	Settings& operator|(Settings& settings, ESpecialCellHighlight value);
+	Settings& operator|(Settings& settings, ESpecialCellsHighlight value);
 	// Set whether 1D data is laid out as a row or a column through `|`.
 	Settings& operator|(Settings& settings, EDirection value);
 	// Set the default table alignment through `|`.
@@ -349,9 +320,9 @@ namespace tablo
 	Settings& operator|(Settings& settings, const std::vector<std::optional<EWrap>>& values);
 
 	// Return a copy of the settings through `| clone()`.
-	Settings operator|(const Settings& settings, clone_tag);
+	Settings operator|(const Settings& settings, CloneTag);
 	// Render the stored data to a table string through `| render()`.
-	std::string operator|(const Settings& settings, render_tag);
+	std::string operator|(const Settings& settings, RenderTag);
 }
 ```
 
@@ -359,11 +330,198 @@ Setters return `Settings&` for chaining. Pipe `|` mutates a named `Settings` and
 
 Combine flag values with `|`. `add_*` ORs flags onto the current value; `set_*` replaces it. `|` with a flag calls the matching `add_*` method, so default borders stay `EBorderFlag::ALL` unless `set_table_border` replaces them.
 
-Special cells keep a double-line inner edge and are highlighted with ANSI escapes from `get_special_cell_highlight` (default `BOLD`).
+Special cells keep a double-line inner edge and are highlighted with ANSI escapes from `get_special_cells_highlight` (default `BOLD`).
 
-### Cell size and wrap
+### Basic table (fluent)
 
-`Fixed(8)` draws an 8-column content field. Text wider than that field uses the column wrap mode:
+```cpp
+tablo::Vector2D rows = {tablo::VectorData{"aa", "b"}, tablo::VectorData{"c", "d"}};
+std::cout << tablo::Settings{}.add_data(rows).to_string();
+```
+
+```txt
+┌────┬───┐
+│ aa │ b │
+├────┼───┤
+│ c  │ d │
+└────┴───┘
+```
+
+### Basic table (pipe)
+
+```cpp
+tablo::Settings settings;
+std::cout << (settings
+	| tablo::VectorData{"aa", "b"}
+	| tablo::VectorData{"c", "d"}
+	| tablo::render());
+```
+
+```txt
+┌────┬───┐
+│ aa │ b │
+├────┼───┤
+│ c  │ d │
+└────┴───┘
+```
+
+### Borders
+
+Default borders are `EBorderFlag::ALL`. `set_table_border` replaces the current rules.
+
+```cpp
+tablo::Vector2D rows = {tablo::VectorData{"aa", "b"}, tablo::VectorData{"c", "d"}};
+std::cout << tablo::Settings{}.set_table_border(tablo::EBorderFlag::NONE).add_data(rows).to_string();
+std::cout << tablo::Settings{}.set_table_border(tablo::EBorderFlag::OUTSIDE).add_data(rows).to_string();
+```
+
+```txt
+ aa  b 
+ c   d 
+```
+
+```txt
+┌───────┐
+│ aa  b │
+│ c   d │
+└───────┘
+```
+
+### Special cells
+
+`FIRST_ROW` draws a double-line inner edge and highlights the header with `BOLD` by default.
+
+```cpp
+tablo::Vector2D rows = {tablo::VectorData{"A", "B"}, tablo::VectorData{"1", "2"}};
+std::cout << tablo::Settings{}
+	.set_special_cells(tablo::ESpecialCellsFlag::FIRST_ROW)
+	.add_data(rows)
+	.to_string();
+```
+
+```txt
+┌───┬───┐
+│ A │ B │
+╞═══╪═══╡
+│ 1 │ 2 │
+└───┴───┘
+```
+
+```cpp
+std::cout << tablo::Settings{}
+	.set_special_cells(tablo::ESpecialCellsFlag::FIRST_ROW | tablo::ESpecialCellsFlag::FIRST_COL)
+	.add_data(rows)
+	.to_string();
+```
+
+```txt
+┌───╥───┐
+│ A ║ B │
+╞═══╬═══╡
+│ 1 ║ 2 │
+└───╨───┘
+```
+
+### Direction
+
+```cpp
+tablo::VectorData values = {"1", "2", "3"};
+std::cout << tablo::add_data(values).to_string();
+std::cout << tablo::add_data(values).set_direction(tablo::EDirection::COLUMN).to_string();
+```
+
+```txt
+┌───┬───┬───┐
+│ 1 │ 2 │ 3 │
+└───┴───┴───┘
+```
+
+```txt
+┌───┐
+│ 1 │
+├───┤
+│ 2 │
+├───┤
+│ 3 │
+└───┘
+```
+
+### Colspan
+
+`std::nullopt` continues the previous cell.
+
+```cpp
+tablo::Vector2D rows = {
+	tablo::VectorData{"Name", "Value", std::nullopt},
+	tablo::VectorData{"pi", "3.14", "approx"}
+};
+std::cout << tablo::Settings{}.add_data(rows).to_string();
+```
+
+```txt
+┌──────┬───────────────┐
+│ Name │ Value         │
+├──────┼──────┬────────┤
+│ pi   │ 3.14 │ approx │
+└──────┴──────┴────────┘
+```
+
+### Alignment
+
+```cpp
+tablo::Vector2D rows = {tablo::VectorData{"Item", "Qty"}, tablo::VectorData{"A", "1"}};
+std::cout << tablo::Settings{}.set_align(tablo::EAlign::RIGHT).add_data(rows).to_string();
+std::cout << tablo::Settings{}.set_align(tablo::EAlign::RIGHT, 1).add_data(rows).to_string();
+```
+
+```txt
+┌──────┬─────┐
+│ Item │ Qty │
+├──────┼─────┤
+│    A │   1 │
+└──────┴─────┘
+```
+
+```txt
+┌──────┬─────┐
+│ Item │ Qty │
+├──────┼─────┤
+│ A    │   1 │
+└──────┴─────┘
+```
+
+### Cell and table size in X
+
+`Fixed(8)` draws an 8-column content field. `Flex` grows leftover terminal width and throws if the terminal size is unknown.
+
+```cpp
+std::cout << tablo::Settings{}.set_cell_size_x(8).add_data(tablo::VectorData{"hi"}).to_string();
+```
+
+```txt
+┌──────────┐
+│ hi       │
+└──────────┘
+```
+
+If the table is wider than a known terminal, columns keep their minimum widths. Border lines are clipped and left empty, cell text ends with `...`, and the right border is omitted:
+
+```txt
+┌───────┬──────
+│ alpha │ bravo...
+└───────┴──────
+```
+
+### Text wrap or truncate
+
+Text wider than the column uses the wrap mode. The default is `TRUNC_END`.
+
+```cpp
+tablo::VectorData text = {"hello world"};
+std::cout << tablo::Settings{}.set_cell_size_x(8).add_data(text).to_string();
+std::cout << tablo::Settings{}.set_cell_size_x(8).set_wrap(tablo::EWrap::TRUNC_START).add_data(text).to_string();
+std::cout << tablo::Settings{}.set_cell_size_x(8).set_wrap(tablo::EWrap::TRUNC_MIDDLE).add_data(text).to_string();
+```
 
 ```txt
 ┌──────────┐
@@ -385,6 +543,19 @@ Special cells keep a double-line inner edge and are highlighted with ANSI escape
 
 `WORD` and `CHAR` can increase row height:
 
+```cpp
+std::cout << tablo::Settings{}
+	.set_cell_size_x(10)
+	.set_wrap(tablo::EWrap::WORD)
+	.add_data(tablo::VectorData{"the quick brown fox"})
+	.to_string();
+std::cout << tablo::Settings{}
+	.set_cell_size_x(5)
+	.set_wrap(tablo::EWrap::CHAR)
+	.add_data(tablo::VectorData{"abcdefg"})
+	.to_string();
+```
+
 ```txt
 ┌────────────┐
 │ the quick  │
@@ -399,30 +570,20 @@ Special cells keep a double-line inner edge and are highlighted with ANSI escape
 └───────┘
 ```
 
-If the table is wider than a known terminal, columns keep their minimum widths. Border lines are clipped and left empty, cell text ends with `...`, and the right border is omitted:
-
-```txt
-┌───────┬──────
-│ alpha │ bravo...
-└───────┴──────
-```
-
-### Spans
-
-`std::nullopt` continues the previous cell:
-
-- colspan in 2D data and in 1D row mode
-- rowspan in 1D column mode
-
-A leading `std::nullopt` with no previous cell throws `tablo::Error`.
-
 ## Build
 
-_Change `.bat` to `.sh` for Linux._
+Windows:
 
 ```bash
 ./init.bat
 ./build.bat
+```
+
+Linux:
+
+```bash
+./init.sh
+./build.sh
 ```
 
 Run the example:
@@ -436,6 +597,8 @@ Run the doctest binary:
 ```bash
 ./build/tablo_tests.exe
 ```
+
+On Linux the test binary is `./build/tablo_tests`.
 
 ## Planned features
 
