@@ -17,6 +17,8 @@ You fill `VectorData`, `Vector1D`, or `Vector2D`, configure a fluent `Settings` 
 - Special-cell highlighting through `ESpecialCellHighlight` (`NONE`, `BOLD`, or `UNDERLINE`; default `BOLD`)
 - 1D layout as a row or a column through `EDirection`
 - Column alignment through `EAlign` (`LEFT`, `CENTER`, or `RIGHT`; default `LEFT`)
+- Column content width through `cell_size_x`: `Fixed` (implicit from `int`, default `0`) or `Flex`
+- Column wrap through `EWrap` (`TRUNC_END`, `TRUNC_START`, `TRUNC_MIDDLE`, `WORD`, or `CHAR`; default `TRUNC_END`)
 - Pipe syntax with `|` to append data, add flags, set exclusive options, clone, and render
 
 ## Examples
@@ -118,7 +120,11 @@ std::string table = settings.to_string();
 
 `set_align` stores column alignment in a map. Index `-1` is the table default. A non-negative index overrides that column. `std::nullopt` removes a column override so the column falls back to the default. `std::nullopt` at `-1` resets the default to `LEFT`. The vector overload clears every column override, keeps the default, then applies each listed index. A colspan uses the origin column.
 
-`|` is the pipe form of the same operations on a named `Settings` object. `|` with a row or `Vector2D` always appends. Indexed insert stays on `add_data(data, index)`. `|` with `EBorderFlag` or `ESpecialCellsFlag` calls the matching `add_*` method. `|` with `ESpecialCellHighlight`, `EDirection`, or `EAlign` calls the matching `set_*` method. `|` with `std::vector<std::optional<EAlign>>` calls the vector `set_align` overload. `| clone()` returns a copy. `| render()` returns the same string as `to_string()`.
+`set_cell_size_x` and `set_wrap` use the same index, `nullopt`, and vector rules. `Fixed(0)` keeps a content-sized column. `Fixed(N)` with `N > 0` is an exact content width; drawn column width is `N + 2` for the current padding. `Flex(w)` keeps at least the content width. If at least one column is `Flex`, the table grows to the terminal width. `Flex` throws `tablo::Error` when `get_terminal_size()` returns `0x0`. No column shrinks below its minimum content size. If a known terminal is narrower than the table, lines are clipped: border lines are left empty at the cut, cell text ends with `...`, and the right border is omitted.
+
+`TRUNC_END`, `TRUNC_START`, and `TRUNC_MIDDLE` keep one line and insert `...`. `WORD` wraps on spaces. `CHAR` wraps by display width. A colspan uses the origin column wrap.
+
+`|` is the pipe form of the same operations on a named `Settings` object. `|` with a row or `Vector2D` always appends. Indexed insert stays on `add_data(data, index)`. `|` with `EBorderFlag` or `ESpecialCellsFlag` calls the matching `add_*` method. `|` with `ESpecialCellHighlight`, `EDirection`, `EAlign`, `CellSizeX`, or `EWrap` calls the matching `set_*` method. `|` with `std::vector<std::optional<EAlign>>`, `std::vector<std::optional<CellSizeX>>`, or `std::vector<std::optional<EWrap>>` calls the matching vector setter. `| Flex(1)` and `| Fixed(8)` work because both convert to `CellSizeX`. There is no `| int` overload. `| clone()` returns a copy. `| render()` returns the same string as `to_string()`.
 
 `const char*` and `std::string_view` cells are copied when the table is rendered. The pointed-to characters must stay valid until `to_string()`.
 
@@ -187,6 +193,31 @@ namespace tablo
 		RIGHT
 	};
 
+	struct Fixed
+	{
+		int value = 0;
+		Fixed() = default;
+		Fixed(int width);
+	};
+
+	struct Flex
+	{
+		double value = 1.0;
+		Flex() = default;
+		explicit Flex(double weight);
+	};
+
+	using CellSizeX = std::variant<Fixed, Flex>;
+
+	enum class EWrap : uint8_t
+	{
+		TRUNC_END,
+		TRUNC_START,
+		TRUNC_MIDDLE,
+		WORD,
+		CHAR
+	};
+
 	using CellValue = std::variant<bool, int, float, double, size_t, uint32_t, const char*, std::string, std::string_view>;
 	using CellData = std::optional<CellValue>;
 	using VectorData = std::vector<CellData>;
@@ -203,8 +234,9 @@ namespace tablo
 	class Settings
 	{
 	public:
-		// Create settings with default borders, direction, alignment, and empty data.
-		// Defaults: EBorderFlag::ALL, ESpecialCellsFlag::NONE, ESpecialCellHighlight::BOLD, EDirection::ROW, EAlign::LEFT.
+		// Create settings with default borders, direction, alignment, wrap, cell size, and empty data.
+		// Defaults: EBorderFlag::ALL, ESpecialCellsFlag::NONE, ESpecialCellHighlight::BOLD, EDirection::ROW, EAlign::LEFT,
+		// Fixed(0), EWrap::TRUNC_END.
 		Settings();
 
 		// Combine the given table rules with the current border-rule flags.
@@ -224,6 +256,22 @@ namespace tablo
 		Settings& set_align(std::optional<EAlign> value, int index = -1);
 		// Replace every column override. `nullopt` leaves that column on the table default.
 		Settings& set_align(const std::vector<std::optional<EAlign>>& values);
+		// Set content width for one column, or the table default when index is -1.
+		// `nullopt` removes a column override. `nullopt` at -1 resets the default to Fixed(0).
+		Settings& set_cell_size_x(std::optional<CellSizeX> value, int index = -1);
+		// Set an exact content width from `int`, converted to `Fixed`.
+		Settings& set_cell_size_x(int value, int index = -1);
+		// Set an exact content width for one column, or the table default when index is -1.
+		Settings& set_cell_size_x(Fixed value, int index = -1);
+		// Set a Flex grow weight for one column, or the table default when index is -1.
+		Settings& set_cell_size_x(Flex value, int index = -1);
+		// Replace every column override. `nullopt` leaves that column on the table default.
+		Settings& set_cell_size_x(const std::vector<std::optional<CellSizeX>>& values);
+		// Set wrap for one column, or the table default when index is -1.
+		// `nullopt` removes a column override. `nullopt` at -1 resets the default to TRUNC_END.
+		Settings& set_wrap(std::optional<EWrap> value, int index = -1);
+		// Replace every column override. `nullopt` leaves that column on the table default.
+		Settings& set_wrap(const std::vector<std::optional<EWrap>>& values);
 		// Insert one eager or lazy row. Default index -1 appends.
 		Settings& add_data(const Vector1D& data, int index = -1);
 		// Insert every row of 2D table data. Default index -1 appends.
@@ -239,6 +287,10 @@ namespace tablo
 		[[nodiscard]] EDirection get_direction() const noexcept;
 		// Return the alignment for a column, or the table default when index is -1.
 		[[nodiscard]] EAlign get_align(int index = -1) const;
+		// Return the content width for a column, or the table default when index is -1.
+		[[nodiscard]] CellSizeX get_cell_size_x(int index = -1) const;
+		// Return the wrap mode for a column, or the table default when index is -1.
+		[[nodiscard]] EWrap get_wrap(int index = -1) const;
 
 		// Return a copy of the current settings.
 		[[nodiscard]] Settings clone() const;
@@ -287,6 +339,14 @@ namespace tablo
 	Settings& operator|(Settings& settings, EAlign value);
 	// Replace every column alignment override through `|`.
 	Settings& operator|(Settings& settings, const std::vector<std::optional<EAlign>>& values);
+	// Set the default table content width through `|`.
+	Settings& operator|(Settings& settings, CellSizeX value);
+	// Replace every column content-width override through `|`.
+	Settings& operator|(Settings& settings, const std::vector<std::optional<CellSizeX>>& values);
+	// Set the default table wrap through `|`.
+	Settings& operator|(Settings& settings, EWrap value);
+	// Replace every column wrap override through `|`.
+	Settings& operator|(Settings& settings, const std::vector<std::optional<EWrap>>& values);
 
 	// Return a copy of the settings through `| clone()`.
 	Settings operator|(const Settings& settings, clone_tag);
@@ -300,6 +360,52 @@ Setters return `Settings&` for chaining. Pipe `|` mutates a named `Settings` and
 Combine flag values with `|`. `add_*` ORs flags onto the current value; `set_*` replaces it. `|` with a flag calls the matching `add_*` method, so default borders stay `EBorderFlag::ALL` unless `set_table_border` replaces them.
 
 Special cells keep a double-line inner edge and are highlighted with ANSI escapes from `get_special_cell_highlight` (default `BOLD`).
+
+### Cell size and wrap
+
+`Fixed(8)` draws an 8-column content field. Text wider than that field uses the column wrap mode:
+
+```txt
+┌──────────┐
+│ hello... │
+└──────────┘
+```
+
+```txt
+┌──────────┐
+│ ...world │
+└──────────┘
+```
+
+```txt
+┌──────────┐
+│ he...rld │
+└──────────┘
+```
+
+`WORD` and `CHAR` can increase row height:
+
+```txt
+┌────────────┐
+│ the quick  │
+│ brown fox  │
+└────────────┘
+```
+
+```txt
+┌───────┐
+│ abcde │
+│ fg    │
+└───────┘
+```
+
+If the table is wider than a known terminal, columns keep their minimum widths. Border lines are clipped and left empty, cell text ends with `...`, and the right border is omitted:
+
+```txt
+┌───────┬──────
+│ alpha │ bravo...
+└───────┴──────
+```
 
 ### Spans
 

@@ -1,9 +1,11 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <limits>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <variant>
 #include <vector>
 
 #include <tablo.hpp>
@@ -897,4 +899,269 @@ TEST_CASE("get_terminal_size returns 0x0 or a positive stdout size")
 	const bool unknown = size.width == 0 && size.height == 0;
 	const bool known = size.width > 0 && size.height > 0;
 	CHECK((unknown || known));
+}
+
+namespace
+{
+
+	size_t first_line_width(const std::string& table)
+	{
+		const auto end = table.find('\n');
+		return end == std::string::npos ? table.size() : end;
+	}
+
+	std::string first_line(const std::string& table)
+	{
+		const auto end = table.find('\n');
+		return end == std::string::npos ? table : table.substr(0, end);
+	}
+
+	std::vector<std::string> utf8_glyphs(std::string_view text)
+	{
+		std::vector<std::string> glyphs;
+		for (size_t i = 0; i < text.size();)
+		{
+			const auto lead = static_cast<unsigned char>(text[i]);
+			size_t size = 1;
+			if ((lead & 0xE0) == 0xC0) size = 2;
+			else if ((lead & 0xF0) == 0xE0) size = 3;
+			else if ((lead & 0xF8) == 0xF0) size = 4;
+			glyphs.emplace_back(text.substr(i, size));
+			i += size;
+		}
+		return glyphs;
+	}
+
+	std::vector<size_t> border_col_widths(const std::string& table)
+	{
+		std::vector<size_t> widths;
+		size_t current = 0;
+		bool in_col = false;
+		for (const std::string& glyph : utf8_glyphs(first_line(table)))
+		{
+			if (glyph == "─" || glyph == "═")
+			{
+				in_col = true;
+				++current;
+			}
+			else if (in_col)
+			{
+				widths.push_back(current);
+				current = 0;
+				in_col = false;
+			}
+		}
+		if (in_col) widths.push_back(current);
+		return widths;
+	}
+
+	bool holds_fixed(const tablo::CellSizeX& size, int value)
+	{
+		return std::holds_alternative<tablo::Fixed>(size) && std::get<tablo::Fixed>(size).value == value;
+	}
+
+} // namespace
+
+TEST_CASE("default cell_size_x is Fixed(0) and keeps content-sized columns")
+{
+	tablo::Vector2D simple = {tablo::VectorData{"aa", "b"}, tablo::VectorData{"c", "d"}};
+	CHECK(holds_fixed(tablo::Settings{}.get_cell_size_x(), 0));
+	CHECK(holds_fixed(tablo::Settings{}.get_cell_size_x(0), 0));
+	CHECK(tablo::Settings{}.add_data(simple).to_string()
+		  == "┌────┬───┐\n"
+			 "│ aa │ b │\n"
+			 "├────┼───┤\n"
+			 "│ c  │ d │\n"
+			 "└────┴───┘\n");
+}
+
+TEST_CASE("set_cell_size_x accepts an implicit Fixed width")
+{
+	tablo::Vector2D rows = {tablo::VectorData{"hi"}};
+	CHECK(tablo::Settings{}.set_cell_size_x(8).add_data(rows).to_string()
+		  == "┌──────────┐\n"
+			 "│ hi       │\n"
+			 "└──────────┘\n");
+	CHECK(holds_fixed(tablo::Settings{}.set_cell_size_x(8).get_cell_size_x(), 8));
+}
+
+TEST_CASE("Fixed width truncates with the default TRUNC_END wrap")
+{
+	tablo::Vector2D rows = {tablo::VectorData{"hello world"}};
+	CHECK(tablo::Settings{}.get_wrap() == tablo::EWrap::TRUNC_END);
+	CHECK(tablo::Settings{}.set_cell_size_x(8).add_data(rows).to_string()
+		  == "┌──────────┐\n"
+			 "│ hello... │\n"
+			 "└──────────┘\n");
+}
+
+TEST_CASE("TRUNC_START and TRUNC_MIDDLE place the ellipsis")
+{
+	tablo::Vector2D rows = {tablo::VectorData{"hello world"}};
+	CHECK(tablo::Settings{}.set_cell_size_x(8).set_wrap(tablo::EWrap::TRUNC_START).add_data(rows).to_string()
+		  == "┌──────────┐\n"
+			 "│ ...world │\n"
+			 "└──────────┘\n");
+	CHECK(tablo::Settings{}.set_cell_size_x(8).set_wrap(tablo::EWrap::TRUNC_MIDDLE).add_data(rows).to_string()
+		  == "┌──────────┐\n"
+			 "│ he...rld │\n"
+			 "└──────────┘\n");
+}
+
+TEST_CASE("truncation with content width below 3 clips without ellipsis")
+{
+	tablo::Vector2D rows = {tablo::VectorData{"hello"}};
+	CHECK(tablo::Settings{}.set_cell_size_x(2).add_data(rows).to_string()
+		  == "┌────┐\n"
+			 "│ he │\n"
+			 "└────┘\n");
+}
+
+TEST_CASE("WORD and CHAR wrap increase row height")
+{
+	tablo::Vector2D words = {tablo::VectorData{"the quick brown fox"}};
+	CHECK(tablo::Settings{}.set_cell_size_x(10).set_wrap(tablo::EWrap::WORD).add_data(words).to_string()
+		  == "┌────────────┐\n"
+			 "│ the quick  │\n"
+			 "│ brown fox  │\n"
+			 "└────────────┘\n");
+
+	tablo::Vector2D chars = {tablo::VectorData{"abcdefg"}};
+	CHECK(tablo::Settings{}.set_cell_size_x(5).set_wrap(tablo::EWrap::CHAR).add_data(chars).to_string()
+		  == "┌───────┐\n"
+			 "│ abcde │\n"
+			 "│ fg    │\n"
+			 "└───────┘\n");
+}
+
+TEST_CASE("WORD wrap breaks a long word like CHAR")
+{
+	tablo::Vector2D rows = {tablo::VectorData{"abcdefg"}};
+	CHECK(tablo::Settings{}.set_cell_size_x(5).set_wrap(tablo::EWrap::WORD).add_data(rows).to_string()
+		  == "┌───────┐\n"
+			 "│ abcde │\n"
+			 "│ fg    │\n"
+			 "└───────┘\n");
+}
+
+TEST_CASE("cell_size_x and wrap follow the align override rules")
+{
+	tablo::Vector2D rows = {tablo::VectorData{"hello world", "abcdefg"}};
+	CHECK(tablo::Settings{}.set_cell_size_x(8, 0).set_wrap(tablo::EWrap::TRUNC_START, 0).add_data(rows).to_string()
+		  == "┌──────────┬─────────┐\n"
+			 "│ ...world │ abcdefg │\n"
+			 "└──────────┴─────────┘\n");
+
+	const std::vector<std::optional<tablo::CellSizeX>> sizes = {tablo::Fixed(8), std::nullopt};
+	const std::vector<std::optional<tablo::EWrap>> wraps = {tablo::EWrap::TRUNC_START, std::nullopt};
+	tablo::Settings settings;
+	settings.set_cell_size_x(8).set_cell_size_x(sizes).set_wrap(wraps);
+	CHECK(holds_fixed(settings.get_cell_size_x(), 8));
+	CHECK(holds_fixed(settings.get_cell_size_x(0), 8));
+	CHECK(holds_fixed(settings.get_cell_size_x(1), 8));
+
+	CHECK(tablo::Settings{}.set_cell_size_x(8, 0).set_cell_size_x(std::nullopt, 0).get_cell_size_x(0).index() == 0);
+	CHECK(holds_fixed(tablo::Settings{}.set_cell_size_x(8).set_cell_size_x(std::nullopt).get_cell_size_x(), 0));
+	CHECK(tablo::Settings{}.set_wrap(tablo::EWrap::WORD).set_wrap(std::nullopt).get_wrap() == tablo::EWrap::TRUNC_END);
+}
+
+TEST_CASE("pipe sets CellSizeX and wrap")
+{
+	tablo::Vector2D rows = {tablo::VectorData{"hello world"}};
+	tablo::Settings sized;
+	sized | tablo::Fixed(8) | tablo::EWrap::TRUNC_START | rows;
+	CHECK(holds_fixed(sized.get_cell_size_x(), 8));
+	CHECK(sized.get_wrap() == tablo::EWrap::TRUNC_START);
+	CHECK((sized | tablo::render())
+		  == tablo::Settings{}.set_cell_size_x(8).set_wrap(tablo::EWrap::TRUNC_START).add_data(rows).to_string());
+
+	tablo::Settings flexed;
+	flexed | tablo::Flex(1);
+	CHECK(std::holds_alternative<tablo::Flex>(flexed.get_cell_size_x()));
+}
+
+TEST_CASE("clone copies cell_size_x and wrap independently")
+{
+	tablo::Settings original;
+	original.set_cell_size_x(8).set_wrap(tablo::EWrap::CHAR).set_cell_size_x(tablo::Flex(2), 1);
+	tablo::Settings copy = original.clone();
+	CHECK(holds_fixed(copy.get_cell_size_x(), 8));
+	CHECK(copy.get_wrap() == tablo::EWrap::CHAR);
+	CHECK(std::holds_alternative<tablo::Flex>(copy.get_cell_size_x(1)));
+
+	copy.set_cell_size_x(std::nullopt).set_wrap(std::nullopt).set_cell_size_x(std::nullopt, 1);
+	CHECK(holds_fixed(original.get_cell_size_x(), 8));
+	CHECK(original.get_wrap() == tablo::EWrap::CHAR);
+	CHECK(std::holds_alternative<tablo::Flex>(original.get_cell_size_x(1)));
+}
+
+TEST_CASE("cell_size_x and wrap reject invalid values and indexes")
+{
+	CHECK_THROWS_AS((void)tablo::Settings{}.set_cell_size_x(-1), tablo::Error);
+	CHECK_THROWS_AS((void)tablo::Settings{}.set_cell_size_x(tablo::Flex(0)), tablo::Error);
+	CHECK_THROWS_AS((void)tablo::Settings{}.set_cell_size_x(tablo::Flex(-1)), tablo::Error);
+	CHECK_THROWS_AS((void)tablo::Settings{}.set_cell_size_x(tablo::Flex(std::numeric_limits<double>::infinity())), tablo::Error);
+	CHECK_THROWS_AS((void)tablo::Settings{}.set_cell_size_x(8, -2), tablo::Error);
+	CHECK_THROWS_AS((void)tablo::Settings{}.get_cell_size_x(-2), tablo::Error);
+	CHECK_THROWS_AS((void)tablo::Settings{}.set_wrap(tablo::EWrap::WORD, -2), tablo::Error);
+	CHECK_THROWS_AS((void)tablo::Settings{}.get_wrap(-2), tablo::Error);
+}
+
+TEST_CASE("Flex requires a known terminal size and can fill leftover width")
+{
+	tablo::Vector2D rows = {tablo::VectorData{"a", "bb"}};
+	const tablo::TerminalSize terminal = tablo::get_terminal_size();
+	if (terminal.width == 0 && terminal.height == 0)
+	{
+		CHECK_THROWS_AS((void)tablo::Settings{}.set_cell_size_x(tablo::Flex(1)).add_data(rows).to_string(), tablo::Error);
+		CHECK(tablo::Settings{}.add_data(rows).to_string()
+			  == "┌───┬────┐\n"
+				 "│ a │ bb │\n"
+				 "└───┴────┘\n");
+		return;
+	}
+
+	const std::string natural = tablo::Settings{}.add_data(rows).to_string();
+	const std::string flexed = tablo::Settings{}.set_cell_size_x(tablo::Flex(1)).add_data(rows).to_string();
+	if (first_line_width(natural) < terminal.width) CHECK(first_line_width(flexed) == terminal.width);
+	else CHECK(first_line_width(flexed) == first_line_width(natural));
+
+	tablo::Settings weighted;
+	weighted.set_cell_size_x(tablo::Flex(1), 0).set_cell_size_x(tablo::Flex(2), 1).add_data(rows);
+	const std::string weighted_out = weighted.to_string();
+	if (first_line_width(natural) < terminal.width)
+	{
+		CHECK(first_line_width(weighted_out) == terminal.width);
+		const auto natural_cols = border_col_widths(natural);
+		const auto flexed_cols = border_col_widths(weighted_out);
+		REQUIRE(natural_cols.size() == 2);
+		REQUIRE(flexed_cols.size() == 2);
+		const size_t extra0 = flexed_cols[0] - natural_cols[0];
+		const size_t extra1 = flexed_cols[1] - natural_cols[1];
+		CHECK(extra1 >= extra0);
+		CHECK(extra0 + extra1 == terminal.width - first_line_width(natural));
+	}
+}
+
+TEST_CASE("a table wider than a known terminal is clipped")
+{
+	const tablo::TerminalSize terminal = tablo::get_terminal_size();
+	if (terminal.width == 0) return;
+
+	const int wide = static_cast<int>(terminal.width);
+	const std::string bordered
+		= tablo::Settings{}.set_cell_size_x(wide).add_data(tablo::VectorData{"alpha", "bravo", "charlie"}).to_string();
+	CHECK(first_line_width(bordered) <= terminal.width);
+	CHECK(bordered.find("...") != std::string::npos);
+	CHECK(first_line(bordered).find("...") == std::string::npos);
+	CHECK(first_line(bordered).find("┐") == std::string::npos);
+	CHECK(first_line(bordered).find("┘") == std::string::npos);
+
+	const std::string plain = tablo::Settings{}
+								  .set_table_border(tablo::EBorderFlag::NONE)
+								  .set_cell_size_x(wide)
+								  .add_data(tablo::VectorData{"alpha", "bravo", "charlie"})
+								  .to_string();
+	CHECK(plain.find("...") != std::string::npos);
+	CHECK(first_line_width(plain) <= terminal.width);
 }

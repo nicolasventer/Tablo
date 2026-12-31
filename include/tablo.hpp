@@ -1,6 +1,7 @@
 #pragma once
 
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -25,6 +26,8 @@
 
 #include <sys/ioctl.h>
 #endif
+
+// NOLINTBEGIN(cppcoreguidelines-avoid-magic-numbers, readability-magic-numbers)
 
 namespace tablo
 {
@@ -81,6 +84,37 @@ namespace tablo
 		RIGHT
 	};
 
+	// Exact content width. Converts implicitly from `int`. `0` keeps content-sized columns.
+	struct Fixed
+	{
+		int value = 0;
+		// Construct a content-sized width.
+		Fixed() = default;
+		// Construct an exact content width from `width`.
+		Fixed(int width); // NOLINT(google-explicit-constructor, hicpp-explicit-conversions)
+	};
+
+	// Grow weight used to share leftover terminal width. Must be finite and greater than 0.
+	struct Flex
+	{
+		double value = 1.0;
+		// Construct a grow weight of 1.
+		Flex() = default;
+		// Construct a grow weight from `weight`.
+		explicit Flex(double weight);
+	};
+
+	using CellSizeX = std::variant<Fixed, Flex>;
+
+	enum class EWrap : uint8_t
+	{
+		TRUNC_END,
+		TRUNC_START,
+		TRUNC_MIDDLE,
+		WORD,
+		CHAR
+	};
+
 	using CellValue = std::variant<bool, int, float, double, size_t, uint32_t, const char*, std::string, std::string_view>;
 	using CellData = std::optional<CellValue>;
 	using VectorData = std::vector<CellData>;
@@ -97,7 +131,7 @@ namespace tablo
 	class Settings
 	{
 	public:
-		// Create settings with default borders, direction, alignment, and empty data.
+		// Create settings with default borders, direction, alignment, wrap, cell size, and empty data.
 		Settings();
 
 		// Combine the given table rules with the current border-rule flags.
@@ -117,6 +151,16 @@ namespace tablo
 		Settings& set_align(std::optional<EAlign> value, int index = -1);
 		// Replace every column override. `nullopt` leaves that column on the table default.
 		Settings& set_align(const std::vector<std::optional<EAlign>>& values);
+		// Set content width for one column, or the table default when index is -1.
+		// `nullopt` removes a column override. `nullopt` at -1 resets the default to Fixed(0).
+		Settings& set_cell_size_x(std::optional<CellSizeX> value, int index = -1);
+		// Replace every column override. `nullopt` leaves that column on the table default.
+		Settings& set_cell_size_x(const std::vector<std::optional<CellSizeX>>& values);
+		// Set wrap for one column, or the table default when index is -1.
+		// `nullopt` removes a column override. `nullopt` at -1 resets the default to TRUNC_END.
+		Settings& set_wrap(std::optional<EWrap> value, int index = -1);
+		// Replace every column override. `nullopt` leaves that column on the table default.
+		Settings& set_wrap(const std::vector<std::optional<EWrap>>& values);
 		// Insert one eager or lazy row. Default index -1 appends.
 		Settings& add_data(const Vector1D& data, int index = -1);
 		// Insert every row of 2D table data. Default index -1 appends.
@@ -132,6 +176,10 @@ namespace tablo
 		[[nodiscard]] EDirection get_direction() const noexcept;
 		// Return the alignment for a column, or the table default when index is -1.
 		[[nodiscard]] EAlign get_align(int index = -1) const;
+		// Return the content width for a column, or the table default when index is -1.
+		[[nodiscard]] CellSizeX get_cell_size_x(int index = -1) const;
+		// Return the wrap mode for a column, or the table default when index is -1.
+		[[nodiscard]] EWrap get_wrap(int index = -1) const;
 
 		// Return a copy of the current settings.
 		[[nodiscard]] Settings clone() const;
@@ -148,6 +196,8 @@ namespace tablo
 		ESpecialCellHighlight special_cell_highlight_ = ESpecialCellHighlight::BOLD;
 		EDirection direction_ = EDirection::ROW;
 		std::map<int, EAlign> align_{{-1, EAlign::LEFT}};
+		std::map<int, CellSizeX> cell_size_x_{{-1, Fixed(0)}};
+		std::map<int, EWrap> wrap_{{-1, EWrap::TRUNC_END}};
 		Vector2D data_2d_;
 	};
 
@@ -166,18 +216,18 @@ namespace tablo
 	[[nodiscard]] TerminalSize get_terminal_size();
 
 	// Pipe tag. `| render()` calls Settings::to_string().
-	struct render_tag
+	struct RenderTag
 	{
 	};
 	// Return the pipe tag that renders a table string.
-	render_tag render();
+	RenderTag render();
 
 	// Pipe tag. `| clone()` calls Settings::clone().
-	struct clone_tag
+	struct CloneTag
 	{
 	};
 	// Return the pipe tag that copies settings.
-	clone_tag clone();
+	CloneTag clone();
 
 	// Append one eager or lazy row through `|`.
 	Settings& operator|(Settings& settings, const Vector1D& data);
@@ -197,11 +247,19 @@ namespace tablo
 	Settings& operator|(Settings& settings, EAlign value);
 	// Replace every column alignment override through `|`.
 	Settings& operator|(Settings& settings, const std::vector<std::optional<EAlign>>& values);
+	// Set the default table content width through `|`.
+	Settings& operator|(Settings& settings, CellSizeX value);
+	// Replace every column content-width override through `|`.
+	Settings& operator|(Settings& settings, const std::vector<std::optional<CellSizeX>>& values);
+	// Set the default table wrap through `|`.
+	Settings& operator|(Settings& settings, EWrap value);
+	// Replace every column wrap override through `|`.
+	Settings& operator|(Settings& settings, const std::vector<std::optional<EWrap>>& values);
 
 	// Return a copy of the settings through `| clone()`.
-	Settings operator|(const Settings& settings, clone_tag);
+	Settings operator|(const Settings& settings, CloneTag tag);
 	// Render the stored data to a table string through `| render()`.
-	std::string operator|(const Settings& settings, render_tag);
+	std::string operator|(const Settings& settings, RenderTag tag);
 
 	namespace detail
 	{
@@ -244,6 +302,42 @@ namespace tablo
 		int codepoint_width(char32_t codepoint) noexcept;
 		// Return the terminal display width of a UTF-8 string.
 		size_t display_width(std::string_view text);
+		// Return true when `size` is a Flex grow weight.
+		bool is_flex_size(const CellSizeX& size) noexcept;
+		// Return true when `size` is an exact Fixed width greater than 0.
+		bool is_exact_fixed(const CellSizeX& size) noexcept;
+		// Reject a negative Fixed width or a Flex weight that is not finite and greater than 0.
+		void validate_cell_size_x(const CellSizeX& value);
+		// Return a prefix of `text` whose display width is at most `max_width`, without splitting a wide character.
+		std::string take_prefix_width(std::string_view text, size_t max_width);
+		// Return a suffix of `text` whose display width is at most `max_width`, without splitting a wide character.
+		std::string take_suffix_width(std::string_view text, size_t max_width);
+		// Truncate one line to `width` using `TRUNC_END`, `TRUNC_START`, or `TRUNC_MIDDLE`.
+		std::string trunc_line(std::string_view text, size_t width, EWrap wrap);
+		// Wrap one line by display width, breaking anywhere.
+		std::vector<std::string> char_wrap_line(std::string_view text, size_t width);
+		// Wrap one line on spaces, breaking a long word like CHAR.
+		std::vector<std::string> word_wrap_line(std::string_view text, size_t width);
+		// Wrap or truncate one line to `width` using `wrap`.
+		std::vector<std::string> wrap_line(std::string_view text, size_t width, EWrap wrap);
+		// Wrap or truncate every `\n`-separated line of a cell.
+		std::vector<std::string> wrap_cell_text(const std::string& text, size_t width, EWrap wrap);
+		// Return the drawn table width, including borders and inside rules.
+		size_t table_drawn_width(const Grid& grid, const Settings& settings, const Layout& layout);
+		// Return true when any resolved column size is Flex.
+		bool table_has_flex(const Grid& grid, const Settings& settings);
+		// Grow Flex columns so the table fills `terminal_width`.
+		void grow_flex_columns(const Grid& grid, const Settings& settings, Layout& layout, size_t terminal_width);
+		// Return the visible display width of a rendered line, ignoring ANSI escapes.
+		size_t visible_line_width(std::string_view line);
+		// Return true when `line` contains only spaces and box-drawing glyphs.
+		bool is_border_line(std::string_view line);
+		// Copy a prefix of a rendered line whose visible width is at most `max_width`.
+		std::string clip_visible_prefix(std::string_view line, size_t max_width);
+		// Clip one rendered line to `terminal_width`.
+		std::string clip_table_line(std::string_view line, size_t terminal_width);
+		// Clip every rendered line when the table is wider than the terminal.
+		std::string clip_table(std::string_view table, size_t terminal_width);
 		// Split cell text on `\n` and drop `\r`.
 		std::vector<std::string> split_lines(const std::string& text);
 		// Align `text` in a field of `width` columns, with one space of horizontal padding.
@@ -308,12 +402,12 @@ namespace tablo
 		size_t cell_content_width(const Cell& cell);
 		// Return the drawn width of a cell, including spanned columns and skipped inner rules.
 		size_t spanned_width(const Layout& layout, const Settings& settings, const Cell& cell);
-		// Compute column widths from cell content and colspan.
+		// Compute column widths from cell content, Fixed/Flex sizes, colspan, and the terminal.
 		void compute_col_widths(const Grid& grid, const Settings& settings, Layout& layout);
 		// Return the visual line index of a cell slice inside a possibly rowspaned cell.
 		size_t visual_offset(
 			const Grid& grid, const Layout& layout, const Settings& settings, const Cell& cell, size_t row, size_t line);
-		// Split cell text and compute each row height, expanding rowspan cells when needed.
+		// Wrap cell text and compute each row height, expanding rowspan cells when needed.
 		void compute_row_heights(const Grid& grid, const Settings& settings, Layout& layout);
 
 		// Append the junction glyph for one border intersection.
@@ -364,6 +458,12 @@ namespace tablo
 		return static_cast<ESpecialCellsFlag>( // NOLINT(clang-analyzer-optin.core.EnumCastOutOfRange)
 			static_cast<uint8_t>(lhs) | static_cast<uint8_t>(rhs));
 	}
+
+	// Construct an exact content width from `width`.
+	inline Fixed::Fixed(int width) : value(width) {}
+
+	// Construct a grow weight from `weight`.
+	inline Flex::Flex(double weight) : value(weight) {}
 
 	// Create settings with default borders, direction, alignment, and empty data.
 	inline Settings::Settings() = default;
@@ -438,6 +538,70 @@ namespace tablo
 		return *this;
 	}
 
+	// Set content width for one column, or the table default when index is -1.
+	// `nullopt` removes a column override. `nullopt` at -1 resets the default to Fixed(0).
+	inline Settings& Settings::set_cell_size_x(std::optional<CellSizeX> value, int index)
+	{
+		if (index < -1) throw Error("tablo: set_cell_size_x index out of range");
+		if (value.has_value())
+		{
+			detail::validate_cell_size_x(*value);
+			cell_size_x_[index] = *value;
+		}
+		else if (index == -1) cell_size_x_[-1] = Fixed(0);
+		else cell_size_x_.erase(index);
+		return *this;
+	}
+
+	// Replace every column override. `nullopt` leaves that column on the table default.
+	inline Settings& Settings::set_cell_size_x(const std::vector<std::optional<CellSizeX>>& values)
+	{
+		for (auto it = cell_size_x_.begin(); it != cell_size_x_.end();)
+		{
+			if (it->first >= 0) it = cell_size_x_.erase(it);
+			else ++it;
+		}
+		int index = 0;
+		for (const std::optional<CellSizeX>& value : values)
+		{
+			if (value.has_value())
+			{
+				detail::validate_cell_size_x(*value);
+				cell_size_x_[index] = *value;
+			}
+			++index;
+		}
+		return *this;
+	}
+
+	// Set wrap for one column, or the table default when index is -1.
+	// `nullopt` removes a column override. `nullopt` at -1 resets the default to TRUNC_END.
+	inline Settings& Settings::set_wrap(std::optional<EWrap> value, int index)
+	{
+		if (index < -1) throw Error("tablo: set_wrap index out of range");
+		if (value.has_value()) wrap_[index] = *value;
+		else if (index == -1) wrap_[-1] = EWrap::TRUNC_END;
+		else wrap_.erase(index);
+		return *this;
+	}
+
+	// Replace every column override. `nullopt` leaves that column on the table default.
+	inline Settings& Settings::set_wrap(const std::vector<std::optional<EWrap>>& values)
+	{
+		for (auto it = wrap_.begin(); it != wrap_.end();)
+		{
+			if (it->first >= 0) it = wrap_.erase(it);
+			else ++it;
+		}
+		int index = 0;
+		for (const std::optional<EWrap>& value : values)
+		{
+			if (value.has_value()) wrap_[index] = *value;
+			++index;
+		}
+		return *this;
+	}
+
 	// Convert an add_data index into a row position. -1 appends.
 	inline size_t Settings::resolve_data_index(int index) const
 	{
@@ -486,6 +650,34 @@ namespace tablo
 		const auto fallback = align_.find(-1);
 		if (fallback != align_.end()) return fallback->second;
 		return EAlign::LEFT;
+	}
+
+	// Return the content width for a column, or the table default when index is -1.
+	inline CellSizeX Settings::get_cell_size_x(int index) const
+	{
+		if (index < -1) throw Error("tablo: get_cell_size_x index out of range");
+		if (index >= 0)
+		{
+			const auto found = cell_size_x_.find(index);
+			if (found != cell_size_x_.end()) return found->second;
+		}
+		const auto fallback = cell_size_x_.find(-1);
+		if (fallback != cell_size_x_.end()) return fallback->second;
+		return Fixed(0);
+	}
+
+	// Return the wrap mode for a column, or the table default when index is -1.
+	inline EWrap Settings::get_wrap(int index) const
+	{
+		if (index < -1) throw Error("tablo: get_wrap index out of range");
+		if (index >= 0)
+		{
+			const auto found = wrap_.find(index);
+			if (found != wrap_.end()) return found->second;
+		}
+		const auto fallback = wrap_.find(-1);
+		if (fallback != wrap_.end()) return fallback->second;
+		return EWrap::TRUNC_END;
 	}
 
 	// Return a copy of the current settings.
@@ -549,10 +741,10 @@ namespace tablo
 	}
 
 	// Return the pipe tag that renders a table string.
-	inline render_tag render() { return {}; }
+	inline RenderTag render() { return {}; }
 
 	// Return the pipe tag that copies settings.
-	inline clone_tag clone() { return {}; }
+	inline CloneTag clone() { return {}; }
 
 	// Append one eager or lazy row through `|`.
 	inline Settings& operator|(Settings& settings, const Vector1D& data) { return settings.add_data(data); }
@@ -584,11 +776,29 @@ namespace tablo
 		return settings.set_align(values);
 	}
 
+	// Set the default table content width through `|`.
+	inline Settings& operator|(Settings& settings, CellSizeX value) { return settings.set_cell_size_x(value); }
+
+	// Replace every column content-width override through `|`.
+	inline Settings& operator|(Settings& settings, const std::vector<std::optional<CellSizeX>>& values)
+	{
+		return settings.set_cell_size_x(values);
+	}
+
+	// Set the default table wrap through `|`.
+	inline Settings& operator|(Settings& settings, EWrap value) { return settings.set_wrap(value); }
+
+	// Replace every column wrap override through `|`.
+	inline Settings& operator|(Settings& settings, const std::vector<std::optional<EWrap>>& values)
+	{
+		return settings.set_wrap(values);
+	}
+
 	// Return a copy of the settings through `| clone()`.
-	inline Settings operator|(const Settings& settings, clone_tag) { return settings.clone(); }
+	inline Settings operator|(const Settings& settings, CloneTag /* tag */) { return settings.clone(); }
 
 	// Render the stored data to a table string through `| render()`.
-	inline std::string operator|(const Settings& settings, render_tag) { return settings.to_string(); }
+	inline std::string operator|(const Settings& settings, RenderTag /* tag */) { return settings.to_string(); }
 
 	// -------------------------------------------------------------------------
 	// Private implementations
@@ -706,6 +916,385 @@ namespace tablo
 				index += size;
 			}
 			return width;
+		}
+
+		// Return true when `size` is a Flex grow weight.
+		inline bool is_flex_size(const CellSizeX& size) noexcept { return std::holds_alternative<Flex>(size); }
+
+		// Return true when `size` is an exact Fixed width greater than 0.
+		inline bool is_exact_fixed(const CellSizeX& size) noexcept
+		{
+			const auto* fixed = std::get_if<Fixed>(&size);
+			return fixed != nullptr && fixed->value > 0;
+		}
+
+		// Reject a negative Fixed width or a Flex weight that is not finite and greater than 0.
+		inline void validate_cell_size_x(const CellSizeX& value)
+		{
+			if (const auto* fixed = std::get_if<Fixed>(&value))
+			{
+				if (fixed->value < 0) throw Error("tablo: cell_size_x Fixed value must be >= 0");
+				return;
+			}
+			const auto& flex = std::get<Flex>(value);
+			if (!std::isfinite(flex.value) || flex.value <= 0.0)
+				throw Error("tablo: cell_size_x Flex value must be finite and > 0");
+		}
+
+		// Return a prefix of `text` whose display width is at most `max_width`, without splitting a wide character.
+		inline std::string take_prefix_width(std::string_view text, size_t max_width)
+		{
+			std::string out;
+			size_t width = 0;
+			size_t index = 0;
+			while (index < text.size())
+			{
+				char32_t codepoint = 0;
+				const auto size = decode_utf8(text, index, codepoint);
+				const auto next = static_cast<size_t>(codepoint_width(codepoint));
+				if (width + next > max_width) break;
+				out.append(text.substr(index, size));
+				width += next;
+				index += size;
+			}
+			return out;
+		}
+
+		// Return a suffix of `text` whose display width is at most `max_width`, without splitting a wide character.
+		inline std::string take_suffix_width(std::string_view text, size_t max_width)
+		{
+			std::vector<std::pair<size_t, size_t>> parts;
+			size_t index = 0;
+			while (index < text.size())
+			{
+				char32_t codepoint = 0;
+				const auto size = decode_utf8(text, index, codepoint);
+				parts.emplace_back(index, size);
+				index += size;
+			}
+
+			size_t width = 0;
+			size_t start = text.size();
+			for (size_t i = parts.size(); i > 0; --i)
+			{
+				char32_t codepoint = 0;
+				decode_utf8(text, parts[i - 1].first, codepoint);
+				const auto next = static_cast<size_t>(codepoint_width(codepoint));
+				if (width + next > max_width) break;
+				width += next;
+				start = parts[i - 1].first;
+			}
+			return std::string(text.substr(start));
+		}
+
+		// Truncate one line to `width` using `TRUNC_END`, `TRUNC_START`, or `TRUNC_MIDDLE`.
+		inline std::string trunc_line(std::string_view text, size_t width, EWrap wrap)
+		{
+			if (display_width(text) <= width) return std::string(text);
+			if (width == 0) return {};
+			if (width < 3)
+			{
+				if (wrap == EWrap::TRUNC_START) return take_suffix_width(text, width);
+				return take_prefix_width(text, width);
+			}
+
+			switch (wrap)
+			{
+			case EWrap::TRUNC_START: return std::string("...") + take_suffix_width(text, width - 3);
+			case EWrap::TRUNC_MIDDLE:
+			{
+				const auto leftover = width - 3;
+				const auto left = leftover / 2;
+				const auto right = leftover - left;
+				return take_prefix_width(text, left) + "..." + take_suffix_width(text, right);
+			}
+			case EWrap::TRUNC_END:
+			case EWrap::WORD:
+			case EWrap::CHAR:	   return take_prefix_width(text, width - 3) + "...";
+			}
+			return take_prefix_width(text, width - 3) + "...";
+		}
+
+		// Wrap one line by display width, breaking anywhere.
+		inline std::vector<std::string> char_wrap_line(std::string_view text, size_t width)
+		{
+			std::vector<std::string> lines;
+			if (text.empty() || width == 0)
+			{
+				lines.emplace_back(width == 0 ? std::string{} : std::string(text));
+				if (width == 0) lines.back().clear();
+				return lines;
+			}
+
+			std::string current;
+			size_t current_width = 0;
+			size_t index = 0;
+			while (index < text.size())
+			{
+				char32_t codepoint = 0;
+				const auto size = decode_utf8(text, index, codepoint);
+				const auto next = static_cast<size_t>(codepoint_width(codepoint));
+				if (!current.empty() && current_width + next > width)
+				{
+					lines.push_back(current);
+					current.clear();
+					current_width = 0;
+				}
+				current.append(text.substr(index, size));
+				current_width += next;
+				index += size;
+			}
+			lines.push_back(current);
+			return lines;
+		}
+
+		// Wrap one line on spaces, breaking a long word like CHAR.
+		inline std::vector<std::string> word_wrap_line(std::string_view text, size_t width)
+		{
+			std::vector<std::string> lines;
+			if (text.empty() || width == 0)
+			{
+				lines.emplace_back();
+				return lines;
+			}
+
+			std::string current;
+			size_t start = 0;
+			while (start <= text.size())
+			{
+				const auto space = text.find(' ', start);
+				const auto end = space == std::string_view::npos ? text.size() : space;
+				const auto word = text.substr(start, end - start);
+				if (!word.empty())
+				{
+					const auto word_width = display_width(word);
+					if (word_width > width)
+					{
+						if (!current.empty())
+						{
+							lines.push_back(current);
+							current.clear();
+						}
+						auto broken = char_wrap_line(word, width);
+						if (!broken.empty())
+						{
+							current = broken.back();
+							broken.pop_back();
+							lines.insert(lines.end(), broken.begin(), broken.end());
+						}
+					}
+					else if (current.empty()) current = std::string(word);
+					else if (display_width(current) + 1 + word_width <= width)
+					{
+						current.push_back(' ');
+						current.append(word);
+					}
+					else
+					{
+						lines.push_back(current);
+						current = std::string(word);
+					}
+				}
+				if (space == std::string_view::npos) break;
+				start = space + 1;
+			}
+			if (!current.empty() || lines.empty()) lines.push_back(current);
+			return lines;
+		}
+
+		// Wrap or truncate one line to `width` using `wrap`.
+		inline std::vector<std::string> wrap_line(std::string_view text, size_t width, EWrap wrap)
+		{
+			switch (wrap)
+			{
+			case EWrap::WORD:		  return word_wrap_line(text, width);
+			case EWrap::CHAR:		  return char_wrap_line(text, width);
+			case EWrap::TRUNC_END:
+			case EWrap::TRUNC_START:
+			case EWrap::TRUNC_MIDDLE: return {trunc_line(text, width, wrap)};
+			}
+			return {trunc_line(text, width, EWrap::TRUNC_END)};
+		}
+
+		// Wrap or truncate every `\n`-separated line of a cell.
+		inline std::vector<std::string> wrap_cell_text(const std::string& text, size_t width, EWrap wrap)
+		{
+			std::vector<std::string> lines;
+			for (const std::string& line : split_lines(text))
+			{
+				auto wrapped = wrap_line(line, width, wrap);
+				lines.insert(lines.end(), wrapped.begin(), wrapped.end());
+			}
+			if (lines.empty()) lines.emplace_back();
+			return lines;
+		}
+
+		// Return the drawn table width, including borders and inside rules.
+		inline size_t table_drawn_width(const Grid& grid, const Settings& settings, const Layout& layout)
+		{
+			size_t width = 0;
+			for (const size_t col_width : layout.col_width) width += col_width;
+			const EBorderFlag flags = settings.get_table_border();
+			if (has_flag(flags, EBorderFlag::LEFT_X)) ++width;
+			if (has_flag(flags, EBorderFlag::RIGHT_X)) ++width;
+			if (has_flag(flags, EBorderFlag::INSIDE_X) && grid.col_count > 0) width += grid.col_count - 1;
+			return width;
+		}
+
+		// Return true when any resolved column size is Flex.
+		inline bool table_has_flex(const Grid& grid, const Settings& settings)
+		{
+			for (size_t col = 0; col < grid.col_count; ++col)
+			{
+				if (is_flex_size(settings.get_cell_size_x(static_cast<int>(col)))) return true;
+			}
+			return false;
+		}
+
+		// Grow Flex columns so the table fills `terminal_width`.
+		inline void grow_flex_columns(const Grid& grid, const Settings& settings, Layout& layout, size_t terminal_width)
+		{
+			const auto current = table_drawn_width(grid, settings, layout);
+			if (current >= terminal_width) return;
+
+			std::vector<size_t> flex_cols;
+			double total_weight = 0.0;
+			for (size_t col = 0; col < grid.col_count; ++col)
+			{
+				const CellSizeX size = settings.get_cell_size_x(static_cast<int>(col));
+				if (!is_flex_size(size)) continue;
+				flex_cols.push_back(col);
+				total_weight += std::get<Flex>(size).value;
+			}
+			if (flex_cols.empty() || total_weight <= 0.0) return;
+
+			const auto leftover = terminal_width - current;
+			std::vector<double> fractions(flex_cols.size(), 0.0);
+			size_t assigned = 0;
+			for (size_t i = 0; i < flex_cols.size(); ++i)
+			{
+				const double weight = std::get<Flex>(settings.get_cell_size_x(static_cast<int>(flex_cols[i]))).value;
+				const double exact = static_cast<double>(leftover) * weight / total_weight;
+				const auto whole = static_cast<size_t>(exact);
+				layout.col_width[flex_cols[i]] += whole;
+				fractions[i] = exact - static_cast<double>(whole);
+				assigned += whole;
+			}
+
+			auto remain = leftover - assigned;
+			while (remain > 0)
+			{
+				size_t best = 0;
+				for (size_t i = 1; i < fractions.size(); ++i)
+				{
+					if (fractions[i] > fractions[best]) best = i;
+				}
+				++layout.col_width[flex_cols[best]];
+				fractions[best] = -1.0;
+				--remain;
+			}
+		}
+
+		// Return the visible display width of a rendered line, ignoring ANSI escapes.
+		inline size_t visible_line_width(std::string_view line)
+		{
+			size_t width = 0;
+			size_t index = 0;
+			while (index < line.size())
+			{
+				if (line[index] == '\033' && index + 1 < line.size() && line[index + 1] == '[')
+				{
+					index += 2;
+					while (index < line.size() && line[index] != 'm') ++index;
+					if (index < line.size()) ++index;
+					continue;
+				}
+				char32_t codepoint = 0;
+				const auto size = decode_utf8(line, index, codepoint);
+				width += static_cast<size_t>(codepoint_width(codepoint));
+				index += size;
+			}
+			return width;
+		}
+
+		// Return true when `line` contains only spaces and box-drawing glyphs.
+		inline bool is_border_line(std::string_view line)
+		{
+			size_t index = 0;
+			while (index < line.size())
+			{
+				if (line[index] == '\033' && index + 1 < line.size() && line[index + 1] == '[')
+				{
+					index += 2;
+					while (index < line.size() && line[index] != 'm') ++index;
+					if (index < line.size()) ++index;
+					continue;
+				}
+				char32_t codepoint = 0;
+				const auto size = decode_utf8(line, index, codepoint);
+				if (codepoint != U' ' && (codepoint < 0x2500 || codepoint > 0x257F)) return false;
+				index += size;
+			}
+			return true;
+		}
+
+		// Copy a prefix of a rendered line whose visible width is at most `max_width`.
+		inline std::string clip_visible_prefix(std::string_view line, size_t max_width)
+		{
+			std::string out;
+			size_t width = 0;
+			size_t index = 0;
+			while (index < line.size())
+			{
+				if (line[index] == '\033' && index + 1 < line.size() && line[index + 1] == '[')
+				{
+					const auto start = index;
+					index += 2;
+					while (index < line.size() && line[index] != 'm') ++index;
+					if (index < line.size()) ++index;
+					out.append(line.substr(start, index - start));
+					continue;
+				}
+				char32_t codepoint = 0;
+				const auto size = decode_utf8(line, index, codepoint);
+				const auto next = static_cast<size_t>(codepoint_width(codepoint));
+				if (width + next > max_width) break;
+				out.append(line.substr(index, size));
+				width += next;
+				index += size;
+			}
+			return out;
+		}
+
+		// Clip one rendered line to `terminal_width`.
+		inline std::string clip_table_line(std::string_view line, size_t terminal_width)
+		{
+			if (visible_line_width(line) <= terminal_width) return std::string(line);
+			if (is_border_line(line))
+			{
+				const auto keep = terminal_width >= 3 ? terminal_width - 3 : terminal_width;
+				return clip_visible_prefix(line, keep);
+			}
+			if (terminal_width < 3) return clip_visible_prefix(line, terminal_width);
+			return clip_visible_prefix(line, terminal_width - 3) + "...";
+		}
+
+		// Clip every rendered line when the table is wider than the terminal.
+		inline std::string clip_table(std::string_view table, size_t terminal_width)
+		{
+			std::string out;
+			size_t start = 0;
+			while (start <= table.size())
+			{
+				const auto end = table.find('\n', start);
+				const auto line = end == std::string_view::npos ? table.substr(start) : table.substr(start, end - start);
+				if (end == std::string_view::npos && line.empty() && start == table.size()) break;
+				out += clip_table_line(line, terminal_width);
+				if (end == std::string_view::npos) break;
+				out.push_back('\n');
+				start = end + 1;
+			}
+			return out;
 		}
 
 		// Split cell text on `\n` and drop `\r`.
@@ -1076,6 +1665,7 @@ namespace tablo
 		}
 
 		// Pick the CP437 junction glyph for the four arm weights.
+		// NOLINTNEXTLINE(readability-function-cognitive-complexity)
 		inline const char* box_glyph(int left, int right, int up, int down) noexcept
 		{
 			struct Glyph
@@ -1178,7 +1768,7 @@ namespace tablo
 			return width;
 		}
 
-		// Compute column widths from cell content and colspan.
+		// Compute column widths from cell content, Fixed/Flex sizes, colspan, and the terminal.
 		inline void compute_col_widths(const Grid& grid, const Settings& settings, Layout& layout)
 		{
 			layout.col_width.assign(grid.col_count, PADDING_X * 2);
@@ -1189,13 +1779,38 @@ namespace tablo
 				layout.col_width[cell.col] = std::max(needed, layout.col_width[cell.col]);
 			}
 
+			for (size_t col = 0; col < grid.col_count; ++col)
+			{
+				const CellSizeX size = settings.get_cell_size_x(static_cast<int>(col));
+				if (!is_exact_fixed(size)) continue;
+				layout.col_width[col] = static_cast<size_t>(std::get<Fixed>(size).value) + (PADDING_X * 2);
+			}
+
 			for (const Cell& cell : grid.cells)
 			{
 				if (cell.col_span <= 1) continue;
 				const auto needed = cell_content_width(cell) + (PADDING_X * 2);
 				const auto available = spanned_width(layout, settings, cell);
-				if (needed > available) layout.col_width[cell.col + cell.col_span - 1] += needed - available;
+				if (needed <= available) continue;
+
+				size_t grow_col = cell.col + cell.col_span;
+				for (size_t i = cell.col_span; i > 0; --i)
+				{
+					const size_t col = cell.col + i - 1;
+					if (!is_exact_fixed(settings.get_cell_size_x(static_cast<int>(col))))
+					{
+						grow_col = col;
+						break;
+					}
+				}
+				if (grow_col < cell.col + cell.col_span) layout.col_width[grow_col] += needed - available;
 			}
+
+			if (!table_has_flex(grid, settings)) return;
+
+			const TerminalSize terminal = get_terminal_size();
+			if (terminal.width == 0 && terminal.height == 0) throw Error("tablo: Flex requires a known terminal size");
+			if (terminal.width > 0) grow_flex_columns(grid, settings, layout, terminal.width);
 		}
 
 		// Return the visual line index of a cell slice inside a possibly rowspaned cell.
@@ -1211,7 +1826,7 @@ namespace tablo
 			return offset + line;
 		}
 
-		// Split cell text and compute each row height, expanding rowspan cells when needed.
+		// Wrap cell text and compute each row height, expanding rowspan cells when needed.
 		inline void compute_row_heights(const Grid& grid, const Settings& settings, Layout& layout)
 		{
 			layout.cell_lines.resize(grid.cells.size());
@@ -1219,9 +1834,13 @@ namespace tablo
 
 			for (size_t i = 0; i < grid.cells.size(); ++i)
 			{
-				layout.cell_lines[i] = split_lines(grid.cells[i].text);
-				if (grid.cells[i].row_span == 1 && layout.cell_lines[i].size() > layout.row_height[grid.cells[i].row])
-					layout.row_height[grid.cells[i].row] = layout.cell_lines[i].size();
+				const Cell& cell = grid.cells[i];
+				const auto drawn = spanned_width(layout, settings, cell);
+				const auto content_width = drawn > (PADDING_X * 2) ? drawn - (PADDING_X * 2) : 0;
+				const EWrap wrap = settings.get_wrap(static_cast<int>(cell.col));
+				layout.cell_lines[i] = wrap_cell_text(cell.text, content_width, wrap);
+				if (cell.row_span == 1 && layout.cell_lines[i].size() > layout.row_height[cell.row])
+					layout.row_height[cell.row] = layout.cell_lines[i].size();
 			}
 
 			for (size_t i = 0; i < grid.cells.size(); ++i)
@@ -1390,9 +2009,13 @@ namespace tablo
 			if (has_flag(settings.get_table_border(), EBorderFlag::BOTTOM_Y))
 				draw_horizontal_border(out, grid, settings, layout, grid.row_count);
 
+			const TerminalSize terminal = get_terminal_size();
+			if (terminal.width > 0) return clip_table(out, terminal.width);
 			return out;
 		}
 
 	} // namespace detail
 
 } // namespace tablo
+
+// NOLINTEND(cppcoreguidelines-avoid-magic-numbers, readability-magic-numbers)
