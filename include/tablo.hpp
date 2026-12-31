@@ -70,10 +70,10 @@ namespace tablo
 		Settings& double_border(uint8_t value);
 		// Set whether 1D data is laid out as a row or a column.
 		Settings& direction(EDirection value);
-		// Store a copy of 1D table data.
-		Settings& with_data(Vector1D const& data);
-		// Store a copy of 2D table data.
-		Settings& with_data(Vector2D const& data);
+		// Append 1D table data as one row.
+		Settings& add_data(Vector1D const& data);
+		// Append every row of 2D table data.
+		Settings& add_data(Vector2D const& data);
 
 		// Return the current border-rule flags.
 		[[nodiscard]] uint8_t table_border() const noexcept;
@@ -82,30 +82,23 @@ namespace tablo
 		// Return the current 1D layout direction.
 		[[nodiscard]] EDirection direction() const noexcept;
 
+		// Return a copy of the current settings.
+		[[nodiscard]] Settings clone() const;
+
 		// Render the stored data to a table string.
-		std::string to_string() const;
-		// Render the given 2D data without replacing stored data.
-		std::string to_string_with_data(Vector2D const& data) const;
+		[[nodiscard]] std::string to_string() const;
 
 	private:
 		uint8_t table_border_ = EBorderFlag::ALL;
 		uint8_t double_border_ = EDoubleBorderFlag::NONE;
 		EDirection direction_ = EDirection::ROW;
-		Vector1D data_1d_;
 		Vector2D data_2d_;
-		bool has_data_1d_ = false;
-		bool has_data_ = false;
 	};
 
 	// Return default settings that already hold the given 1D data.
-	Settings with_data(Vector1D const& data);
+	Settings add_data(Vector1D const& data);
 	// Return default settings that already hold the given 2D data.
-	Settings with_data(Vector2D const& data);
-
-	// Render 2D data with default settings.
-	std::string to_string_with_data(Vector2D const& data);
-	// Render 2D data with the given settings.
-	std::string to_string_with_data(Vector2D const& data, Settings const& settings);
+	Settings add_data(Vector2D const& data);
 
 	namespace detail
 	{
@@ -266,23 +259,17 @@ namespace tablo
 		return *this;
 	}
 
-	// Store a copy of 1D table data.
-	inline Settings& Settings::with_data(Vector1D const& data)
+	// Append 1D table data as one row.
+	inline Settings& Settings::add_data(Vector1D const& data)
 	{
-		data_1d_ = data;
-		data_2d_.clear();
-		has_data_1d_ = true;
-		has_data_ = true;
+		data_2d_.push_back(data);
 		return *this;
 	}
 
-	// Store a copy of 2D table data.
-	inline Settings& Settings::with_data(Vector2D const& data)
+	// Append every row of 2D table data.
+	inline Settings& Settings::add_data(Vector2D const& data)
 	{
-		data_2d_ = data;
-		data_1d_.clear();
-		has_data_1d_ = false;
-		has_data_ = true;
+		data_2d_.insert(data_2d_.end(), data.begin(), data.end());
 		return *this;
 	}
 
@@ -295,43 +282,32 @@ namespace tablo
 	// Return the current 1D layout direction.
 	inline EDirection Settings::direction() const noexcept { return direction_; }
 
+	// Return a copy of the current settings.
+	inline Settings Settings::clone() const { return *this; }
+
 	// Render the stored data to a table string.
 	inline std::string Settings::to_string() const
 	{
-		if (!has_data_) return {};
-		if (has_data_1d_) return detail::render(detail::make_grid(data_1d_, direction_), *this);
+		if (data_2d_.empty()) return {};
+		if (direction_ == EDirection::COLUMN && data_2d_.size() == 1)
+			return detail::render(detail::make_grid(data_2d_.front(), EDirection::COLUMN), *this);
 		return detail::render(detail::make_grid(data_2d_), *this);
 	}
 
-	// Render the given 2D data without replacing stored data.
-	inline std::string Settings::to_string_with_data(Vector2D const& data) const
-	{
-		return detail::render(detail::make_grid(data), *this);
-	}
-
 	// Return default settings that already hold the given 1D data.
-	inline Settings with_data(Vector1D const& data)
+	inline Settings add_data(Vector1D const& data)
 	{
 		Settings settings;
-		settings.with_data(data);
+		settings.add_data(data);
 		return settings;
 	}
 
 	// Return default settings that already hold the given 2D data.
-	inline Settings with_data(Vector2D const& data)
+	inline Settings add_data(Vector2D const& data)
 	{
 		Settings settings;
-		settings.with_data(data);
+		settings.add_data(data);
 		return settings;
-	}
-
-	// Render 2D data with default settings.
-	inline std::string to_string_with_data(Vector2D const& data) { return Settings{}.to_string_with_data(data); }
-
-	// Render 2D data with the given settings.
-	inline std::string to_string_with_data(Vector2D const& data, Settings const& settings)
-	{
-		return settings.to_string_with_data(data);
 	}
 
 	// -------------------------------------------------------------------------

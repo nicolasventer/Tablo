@@ -37,7 +37,7 @@ int main()
 	std::cout << tablo::Settings{}
 					 .table_border(tablo::EBorderFlag::ALL)
 					 .double_border(tablo::EDoubleBorderFlag::FIRST_ROW)
-					 .with_data(rows)
+					 .add_data(rows)
 					 .to_string();
 }
 ```
@@ -67,8 +67,8 @@ Expected output:
 
 ```cpp
 tablo::Vector1D values = { "1", "22", "333" };
-std::cout << tablo::with_data(values).to_string();
-std::cout << tablo::with_data(values).direction(tablo::EDirection::COLUMN).to_string();
+std::cout << tablo::add_data(values).to_string();
+std::cout << tablo::add_data(values).direction(tablo::EDirection::COLUMN).to_string();
 ```
 
 ## Installation
@@ -82,12 +82,11 @@ Copy [`include/tablo.hpp`](include/tablo.hpp) into your project and add its dire
 
 tablo::Settings settings;
 settings.table_border(tablo::EBorderFlag::ALL);
-settings.with_data(rows);
+settings.add_data(rows);
 std::string table = settings.to_string();
 ```
 
-`to_string_with_data(rows)` renders a `Vector2D` without storing it on the settings object.
-1D data must go through `with_data`.
+`add_data` appends rows onto the settings object. `Vector1D` is stored as one row.
 
 On Windows, use a UTF-8 console so the CP437 glyphs display correctly:
 
@@ -105,60 +104,94 @@ Include the library with:
 #include <tablo.hpp>
 ```
 
-### Types
+```cpp
+namespace tablo
+{
+	namespace EBorderFlag
+	{
+		enum Type : uint8_t
+		{
+			NONE = 0,
+			INSIDE_X = 1U << 0,
+			INSIDE_Y = 1U << 1,
+			OUTSIDE_X = 1U << 2,
+			OUTSIDE_Y = 1U << 3,
+			X = INSIDE_X | OUTSIDE_X,
+			Y = INSIDE_Y | OUTSIDE_Y,
+			INSIDE = INSIDE_X | INSIDE_Y,
+			OUTSIDE = OUTSIDE_X | OUTSIDE_Y,
+			ALL = INSIDE | OUTSIDE
+		};
+	} // namespace EBorderFlag
 
-- `Vector1D`: `std::vector<std::optional<std::string>>`
-- `Vector2D`: `std::vector<Vector1D>`
-- `Error`: thrown for invalid span data; derives from `std::runtime_error`
+	namespace EDoubleBorderFlag
+	{
+		enum Type : uint8_t
+		{
+			NONE = 0,
+			FIRST_ROW = 1U << 0, // bottom of the first row
+			FIRST_COL = 1U << 1, // right of the first column
+			LAST_ROW = 1U << 2,  // top of the last row
+			LAST_COL = 1U << 3   // left of the last column
+		};
+	} // namespace EDoubleBorderFlag
 
-### Flags
+	enum class EDirection : uint8_t
+	{
+		ROW,
+		COLUMN
+	};
 
-`EBorderFlag` values inherit from `uint32_t` and can be combined with `|`:
+	using Vector1D = std::vector<std::optional<std::string>>;
+	using Vector2D = std::vector<Vector1D>;
 
-- `NONE`, `INSIDE_X`, `INSIDE_Y`, `OUTSIDE_X`, `OUTSIDE_Y`
-- `X`, `Y`, `INSIDE`, `OUTSIDE`, `ALL`
+	class Error : public std::runtime_error
+	{
+	public:
+		// Construct a Tablo error with the given message.
+		explicit Error(std::string const& message);
+	};
 
-`EDoubleBorderFlag` doubles only the inner edge of the selected row or column:
+	class Settings
+	{
+	public:
+		// Create settings with default borders, direction, and empty data.
+		// Defaults: EBorderFlag::ALL, EDoubleBorderFlag::NONE, EDirection::ROW.
+		Settings() noexcept;
 
-- `FIRST_ROW`: bottom of the first row
-- `LAST_ROW`: top of the last row
-- `FIRST_COL`: right of the first column
-- `LAST_COL`: left of the last column
-- `NONE`: no double rules
+		// Set which table rules are drawn.
+		Settings& table_border(uint8_t value);
+		// Set which inner edges use double-line glyphs.
+		Settings& double_border(uint8_t value);
+		// Set whether 1D data is laid out as a row or a column.
+		Settings& direction(EDirection value);
+		// Append 1D table data as one row.
+		Settings& add_data(Vector1D const& data);
+		// Append every row of 2D table data.
+		Settings& add_data(Vector2D const& data);
 
-`EDirection` inherits from `uint8_t`:
+		// Return the current border-rule flags.
+		[[nodiscard]] uint8_t table_border() const noexcept;
+		// Return the current double-border flags.
+		[[nodiscard]] uint8_t double_border() const noexcept;
+		// Return the current 1D layout direction.
+		[[nodiscard]] EDirection direction() const noexcept;
 
-- `ROW` (default), `COLUMN`
+		// Return a copy of the current settings.
+		[[nodiscard]] Settings clone() const;
 
-### Settings
+		// Render the stored data to a table string.
+		[[nodiscard]] std::string to_string() const;
+	};
 
-Default construction uses `EBorderFlag::ALL`, `EDoubleBorderFlag::NONE`, `EDirection::ROW`, and empty data.
+	// Return default settings that already hold the given 1D data.
+	Settings add_data(Vector1D const& data);
+	// Return default settings that already hold the given 2D data.
+	Settings add_data(Vector2D const& data);
+}
+```
 
-Setters return `Settings&` so they can be chained:
-
-- `table_border(uint32_t)`: set which table rules are drawn
-- `double_border(uint32_t)`: set which inner edges use double-line glyphs
-- `direction(EDirection)`: set whether 1D data is laid out as a row or a column
-- `with_data(Vector1D)`: store a copy of 1D table data
-- `with_data(Vector2D)`: store a copy of 2D table data
-
-Getters:
-
-- `table_border()`: current border-rule flags
-- `double_border()`: current double-border flags
-- `direction()`: current 1D layout direction
-
-Rendering:
-
-- `to_string()`: render the stored data
-- `to_string_with_data(Vector2D)`: render the given 2D data without replacing stored data
-
-### Free functions
-
-- `with_data(Vector1D)`: default settings that already hold the given 1D data
-- `with_data(Vector2D)`: default settings that already hold the given 2D data
-- `to_string_with_data(Vector2D)`: render 2D data with default settings
-- `to_string_with_data(Vector2D, Settings)`: render 2D data with the given settings
+Setters return `Settings&` so they can be chained. `EBorderFlag` and `EDoubleBorderFlag` values can be combined with `|`.
 
 ### Spans
 

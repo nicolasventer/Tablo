@@ -38,16 +38,16 @@ int main()
 	std::cout << tablo::Settings{}
 					 .table_border(tablo::EBorderFlag::ALL)
 					 .double_border(tablo::EDoubleBorderFlag::FIRST_ROW)
-					 .with_data(rows)
+					 .add_data(rows)
 					 .to_string()
 			  << '\n';
 
 	tablo::Vector1D values = {"1", "22", "333"};
-	std::cout << tablo::with_data(values).to_string() << '\n';
-	std::cout << tablo::with_data(values).direction(tablo::EDirection::COLUMN).to_string() << '\n';
+	std::cout << tablo::add_data(values).to_string() << '\n';
+	std::cout << tablo::add_data(values).direction(tablo::EDirection::COLUMN).to_string() << '\n';
 
 	tablo::Vector2D plain = {{"aa", "b"}, {"c", "dddd"}};
-	std::cout << tablo::to_string_with_data(plain);
+	std::cout << tablo::add_data(plain).to_string();
 
 	return 0;
 }
