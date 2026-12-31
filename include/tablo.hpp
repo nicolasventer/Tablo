@@ -88,27 +88,31 @@ namespace tablo
 		// Create settings with default borders, direction, and empty data.
 		Settings() noexcept;
 
-		// Set which table rules are drawn.
-		Settings& table_border(EBorderFlag value);
-		// Set which first or last rows or columns are treated as special cells.
-		Settings& special_cells(ESpecialCellsFlag value);
-		// Set how special cells are highlighted.
-		Settings& special_cell_highlight(ESpecialCellHighlight value);
+		// Combine the given table rules with the current border-rule flags.
+		Settings& add_table_border(EBorderFlag value);
+		// Replace which table rules are drawn.
+		Settings& set_table_border(EBorderFlag value);
+		// Combine the given flags with the current special-cell flags.
+		Settings& add_special_cells(ESpecialCellsFlag value);
+		// Replace which first or last rows or columns are treated as special cells.
+		Settings& set_special_cells(ESpecialCellsFlag value);
+		// Set how special cells are highlighted. Default is BOLD.
+		Settings& set_special_cell_highlight(ESpecialCellHighlight value);
 		// Set whether 1D data is laid out as a row or a column.
-		Settings& direction(EDirection value);
+		Settings& set_direction(EDirection value);
 		// Append eager 1D table data as one row.
 		Settings& add_data(const Vector1D& data);
 		// Append every row of 2D table data.
 		Settings& add_data(const Vector2D& data);
 
 		// Return the current border-rule flags.
-		[[nodiscard]] EBorderFlag table_border() const noexcept;
+		[[nodiscard]] EBorderFlag get_table_border() const noexcept;
 		// Return the current special-cell flags.
-		[[nodiscard]] ESpecialCellsFlag special_cells() const noexcept;
-		// Return the current special-cell highlight.
-		[[nodiscard]] ESpecialCellHighlight special_cell_highlight() const noexcept;
+		[[nodiscard]] ESpecialCellsFlag get_special_cells() const noexcept;
+		// Return the current special-cell highlight. Default is BOLD.
+		[[nodiscard]] ESpecialCellHighlight get_special_cell_highlight() const noexcept;
 		// Return the current 1D layout direction.
-		[[nodiscard]] EDirection direction() const noexcept;
+		[[nodiscard]] EDirection get_direction() const noexcept;
 
 		// Return a copy of the current settings.
 		[[nodiscard]] Settings clone() const;
@@ -294,29 +298,43 @@ namespace tablo
 	// Create settings with default borders, direction, and empty data.
 	inline Settings::Settings() noexcept = default;
 
-	// Set which table rules are drawn.
-	inline Settings& Settings::table_border(EBorderFlag value)
+	// Combine the given table rules with the current border-rule flags.
+	inline Settings& Settings::add_table_border(EBorderFlag value)
+	{
+		table_border_ = table_border_ | value;
+		return *this;
+	}
+
+	// Replace which table rules are drawn.
+	inline Settings& Settings::set_table_border(EBorderFlag value)
 	{
 		table_border_ = value;
 		return *this;
 	}
 
-	// Set which first or last rows or columns are treated as special cells.
-	inline Settings& Settings::special_cells(ESpecialCellsFlag value)
+	// Combine the given flags with the current special-cell flags.
+	inline Settings& Settings::add_special_cells(ESpecialCellsFlag value)
+	{
+		special_cells_ = special_cells_ | value;
+		return *this;
+	}
+
+	// Replace which first or last rows or columns are treated as special cells.
+	inline Settings& Settings::set_special_cells(ESpecialCellsFlag value)
 	{
 		special_cells_ = value;
 		return *this;
 	}
 
-	// Set how special cells are highlighted.
-	inline Settings& Settings::special_cell_highlight(ESpecialCellHighlight value)
+	// Set how special cells are highlighted. Default is BOLD.
+	inline Settings& Settings::set_special_cell_highlight(ESpecialCellHighlight value)
 	{
 		special_cell_highlight_ = value;
 		return *this;
 	}
 
 	// Set whether 1D data is laid out as a row or a column.
-	inline Settings& Settings::direction(EDirection value)
+	inline Settings& Settings::set_direction(EDirection value)
 	{
 		direction_ = value;
 		return *this;
@@ -337,16 +355,16 @@ namespace tablo
 	}
 
 	// Return the current border-rule flags.
-	inline EBorderFlag Settings::table_border() const noexcept { return table_border_; }
+	inline EBorderFlag Settings::get_table_border() const noexcept { return table_border_; }
 
 	// Return the current special-cell flags.
-	inline ESpecialCellsFlag Settings::special_cells() const noexcept { return special_cells_; }
+	inline ESpecialCellsFlag Settings::get_special_cells() const noexcept { return special_cells_; }
 
-	// Return the current special-cell highlight.
-	inline ESpecialCellHighlight Settings::special_cell_highlight() const noexcept { return special_cell_highlight_; }
+	// Return the current special-cell highlight. Default is BOLD.
+	inline ESpecialCellHighlight Settings::get_special_cell_highlight() const noexcept { return special_cell_highlight_; }
 
 	// Return the current 1D layout direction.
-	inline EDirection Settings::direction() const noexcept { return direction_; }
+	inline EDirection Settings::get_direction() const noexcept { return direction_; }
 
 	// Return a copy of the current settings.
 	inline Settings Settings::clone() const { return *this; }
@@ -714,7 +732,7 @@ namespace tablo
 		// Return true when the origin cell covers a flagged special row or column.
 		inline bool cell_is_special(const Grid& grid, const Settings& settings, const Cell& cell) noexcept
 		{
-			const ESpecialCellsFlag flags = settings.special_cells();
+			const ESpecialCellsFlag flags = settings.get_special_cells();
 			if (grid.row_count > 0 && has_flag(flags, ESpecialCellsFlag::FIRST_ROW) && cell_covers(cell, 0, cell.col))
 				return true;
 			if (grid.row_count > 0 && has_flag(flags, ESpecialCellsFlag::LAST_ROW)
@@ -750,7 +768,7 @@ namespace tablo
 		// Return true when a horizontal separator under `row` should be emitted.
 		inline bool separator_drawn(const Grid& grid, const Settings& settings, size_t row)
 		{
-			if (!has_flag(settings.table_border(), EBorderFlag::INSIDE_Y)) return false;
+			if (!has_flag(settings.get_table_border(), EBorderFlag::INSIDE_Y)) return false;
 			if (row + 1 >= grid.row_count) return false;
 			for (size_t col = 0; col < grid.col_count; ++col)
 			{
@@ -762,7 +780,7 @@ namespace tablo
 		// Return true when a horizontal rule exists at this border row and column.
 		inline bool horizontal_rule_present(const Grid& grid, const Settings& settings, size_t border_row, size_t col)
 		{
-			const EBorderFlag flags = settings.table_border();
+			const EBorderFlag flags = settings.get_table_border();
 			if (border_row == 0) return has_flag(flags, EBorderFlag::TOP_Y);
 			if (border_row == grid.row_count) return has_flag(flags, EBorderFlag::BOTTOM_Y);
 			if (!has_flag(flags, EBorderFlag::INSIDE_Y)) return false;
@@ -772,7 +790,7 @@ namespace tablo
 		// Return true when a vertical rule exists at this border column and row.
 		inline bool vertical_rule_present(const Grid& grid, const Settings& settings, size_t border_col, size_t row)
 		{
-			const EBorderFlag flags = settings.table_border();
+			const EBorderFlag flags = settings.get_table_border();
 			if (border_col == 0) return has_flag(flags, EBorderFlag::LEFT_X);
 			if (border_col == grid.col_count) return has_flag(flags, EBorderFlag::RIGHT_X);
 			if (!has_flag(flags, EBorderFlag::INSIDE_X)) return false;
@@ -782,7 +800,7 @@ namespace tablo
 		// Return true when the border settings reserve a vertical slot at this column edge.
 		inline bool vertical_slot_present(const Grid& grid, const Settings& settings, size_t border_col)
 		{
-			const EBorderFlag flags = settings.table_border();
+			const EBorderFlag flags = settings.get_table_border();
 			if (border_col == 0) return has_flag(flags, EBorderFlag::LEFT_X);
 			if (border_col == grid.col_count) return has_flag(flags, EBorderFlag::RIGHT_X);
 			return has_flag(flags, EBorderFlag::INSIDE_X);
@@ -793,7 +811,7 @@ namespace tablo
 		{
 			if (!horizontal_rule_present(grid, settings, border_row, col)) return 0;
 
-			const ESpecialCellsFlag flags = settings.special_cells();
+			const ESpecialCellsFlag flags = settings.get_special_cells();
 			bool doubled = false;
 			if (grid.row_count > 1 && border_row == 1 && has_flag(flags, ESpecialCellsFlag::FIRST_ROW)) doubled = true;
 			if (grid.row_count > 1 && border_row + 1 == grid.row_count && has_flag(flags, ESpecialCellsFlag::LAST_ROW))
@@ -806,7 +824,7 @@ namespace tablo
 		{
 			if (!vertical_rule_present(grid, settings, border_col, row)) return 0;
 
-			const ESpecialCellsFlag flags = settings.special_cells();
+			const ESpecialCellsFlag flags = settings.get_special_cells();
 			bool doubled = false;
 			if (grid.col_count > 1 && border_col == 1 && has_flag(flags, ESpecialCellsFlag::FIRST_COL)) doubled = true;
 			if (grid.col_count > 1 && border_col + 1 == grid.col_count && has_flag(flags, ESpecialCellsFlag::LAST_COL))
@@ -937,7 +955,7 @@ namespace tablo
 		{
 			size_t width = 0;
 			for (size_t i = 0; i < cell.col_span; ++i) width += layout.col_width[cell.col + i];
-			if (has_flag(settings.table_border(), EBorderFlag::INSIDE_X) && cell.col_span > 0) width += cell.col_span - 1;
+			if (has_flag(settings.get_table_border(), EBorderFlag::INSIDE_X) && cell.col_span > 0) width += cell.col_span - 1;
 			return width;
 		}
 
@@ -1051,7 +1069,7 @@ namespace tablo
 			const std::string empty;
 			const std::string& txt = offset < layout.cell_lines[index].size() ? layout.cell_lines[index][offset] : empty;
 			const ESpecialCellHighlight highlight
-				= cell_is_special(grid, settings, cell) ? settings.special_cell_highlight() : ESpecialCellHighlight::NONE;
+				= cell_is_special(grid, settings, cell) ? settings.get_special_cell_highlight() : ESpecialCellHighlight::NONE;
 			out += pad_line(txt, spanned_width(layout, settings, cell), highlight);
 		}
 
@@ -1064,7 +1082,7 @@ namespace tablo
 			{
 				if (horizontal_rule_present(grid, settings, border_row, col)) any_rule = true;
 			}
-			const EBorderFlag flags = settings.table_border();
+			const EBorderFlag flags = settings.get_table_border();
 			const bool left_x = has_flag(flags, EBorderFlag::LEFT_X);
 			const bool right_x = has_flag(flags, EBorderFlag::RIGHT_X);
 			if (!any_rule && !left_x && !right_x) return;
@@ -1141,7 +1159,7 @@ namespace tablo
 			compute_row_heights(grid, settings, layout);
 
 			std::string out;
-			if (has_flag(settings.table_border(), EBorderFlag::TOP_Y)) draw_horizontal_border(out, grid, settings, layout, 0);
+			if (has_flag(settings.get_table_border(), EBorderFlag::TOP_Y)) draw_horizontal_border(out, grid, settings, layout, 0);
 
 			for (size_t row = 0; row < grid.row_count; ++row)
 			{
@@ -1149,7 +1167,7 @@ namespace tablo
 				if (row + 1 < grid.row_count) draw_separator(out, grid, settings, layout, row);
 			}
 
-			if (has_flag(settings.table_border(), EBorderFlag::BOTTOM_Y))
+			if (has_flag(settings.get_table_border(), EBorderFlag::BOTTOM_Y))
 				draw_horizontal_border(out, grid, settings, layout, grid.row_count);
 
 			return out;

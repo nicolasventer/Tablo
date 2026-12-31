@@ -13,8 +13,8 @@ int main()
 	std::string note = "bin 4";
 
 	tablo::Settings settings;
-	settings.table_border(tablo::EBorderFlag::ALL)
-		.special_cells(tablo::ESpecialCellsFlag::FIRST_ROW)
+	settings.set_table_border(tablo::EBorderFlag::ALL)
+		.set_special_cells(tablo::ESpecialCellsFlag::FIRST_ROW)
 		.add_data(header)
 		.add_data(washer)
 		.add_data([&]() -> tablo::VectorData { return {"bolt", qty, ready, note}; });
@@ -29,7 +29,7 @@ int main()
 
 	const tablo::VectorData values = {1, 22, 333};
 	std::cout << tablo::add_data(values).to_string() << '\n';
-	std::cout << tablo::add_data(values).direction(tablo::EDirection::COLUMN).to_string();
+	std::cout << tablo::add_data(values).set_direction(tablo::EDirection::COLUMN).to_string();
 
 	return 0;
 }

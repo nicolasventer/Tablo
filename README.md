@@ -36,8 +36,8 @@ int main()
 	std::string note = "bin 4";
 
 	tablo::Settings settings;
-	settings.table_border(tablo::EBorderFlag::ALL)
-		.special_cells(tablo::ESpecialCellsFlag::FIRST_ROW)
+	settings.set_table_border(tablo::EBorderFlag::ALL)
+		.set_special_cells(tablo::ESpecialCellsFlag::FIRST_ROW)
 		.add_data(header)
 		.add_data(washer)
 		.add_data([&]() -> tablo::VectorData { return {"bolt", qty, ready, note}; });
@@ -81,7 +81,7 @@ Second render, after the captured values change:
 ```cpp
 const tablo::VectorData values = {1, 22, 333};
 std::cout << tablo::add_data(values).to_string();
-std::cout << tablo::add_data(values).direction(tablo::EDirection::COLUMN).to_string();
+std::cout << tablo::add_data(values).set_direction(tablo::EDirection::COLUMN).to_string();
 ```
 
 ## Installation
@@ -94,7 +94,7 @@ Copy [`include/tablo.hpp`](include/tablo.hpp) into your project and add its dire
 #include <tablo.hpp>
 
 tablo::Settings settings;
-settings.table_border(tablo::EBorderFlag::ALL);
+settings.set_table_border(tablo::EBorderFlag::ALL);
 settings.add_data(rows);
 std::string table = settings.to_string();
 ```
@@ -179,14 +179,18 @@ namespace tablo
 		// Defaults: EBorderFlag::ALL, ESpecialCellsFlag::NONE, ESpecialCellHighlight::BOLD, EDirection::ROW.
 		Settings() noexcept;
 
-		// Set which table rules are drawn.
-		Settings& table_border(EBorderFlag value);
-		// Set which first or last rows or columns are treated as special cells.
-		Settings& special_cells(ESpecialCellsFlag value);
-		// Set how special cells are highlighted.
-		Settings& special_cell_highlight(ESpecialCellHighlight value);
+		// Combine the given table rules with the current border-rule flags.
+		Settings& add_table_border(EBorderFlag value);
+		// Replace which table rules are drawn.
+		Settings& set_table_border(EBorderFlag value);
+		// Combine the given flags with the current special-cell flags.
+		Settings& add_special_cells(ESpecialCellsFlag value);
+		// Replace which first or last rows or columns are treated as special cells.
+		Settings& set_special_cells(ESpecialCellsFlag value);
+		// Set how special cells are highlighted. Default is BOLD.
+		Settings& set_special_cell_highlight(ESpecialCellHighlight value);
 		// Set whether 1D data is laid out as a row or a column.
-		Settings& direction(EDirection value);
+		Settings& set_direction(EDirection value);
 		// Append eager 1D table data as one row.
 		Settings& add_data(const VectorData& data);
 		// Append one eager or lazy row.
@@ -197,13 +201,13 @@ namespace tablo
 		Settings& add_data(const Vector2D& data);
 
 		// Return the current border-rule flags.
-		[[nodiscard]] EBorderFlag table_border() const noexcept;
+		[[nodiscard]] EBorderFlag get_table_border() const noexcept;
 		// Return the current special-cell flags.
-		[[nodiscard]] ESpecialCellsFlag special_cells() const noexcept;
-		// Return the current special-cell highlight.
-		[[nodiscard]] ESpecialCellHighlight special_cell_highlight() const noexcept;
+		[[nodiscard]] ESpecialCellsFlag get_special_cells() const noexcept;
+		// Return the current special-cell highlight. Default is BOLD.
+		[[nodiscard]] ESpecialCellHighlight get_special_cell_highlight() const noexcept;
 		// Return the current 1D layout direction.
-		[[nodiscard]] EDirection direction() const noexcept;
+		[[nodiscard]] EDirection get_direction() const noexcept;
 
 		// Return a copy of the current settings.
 		[[nodiscard]] Settings clone() const;
@@ -219,9 +223,11 @@ namespace tablo
 }
 ```
 
-Setters return `Settings&` so they can be chained. `EBorderFlag` and `ESpecialCellsFlag` values can be combined with `|`.
+Setters return `Settings&` for chaining
 
-`ESpecialCellsFlag` marks the first or last row or column as special. Those cells keep a double-line inner edge when the table has more than one row or column, and their text is highlighted according to `special_cell_highlight`. Highlighting uses ANSI escape sequences and does not change column widths.
+Combine flag values with `|`. `add_*` ORs flags onto the current value; `set_*` replaces it.
+
+Special cells keep a double-line inner edge and are highlighted with ANSI escapes from `get_special_cell_highlight` (default `BOLD`).
 
 ### Spans
 

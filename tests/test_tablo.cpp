@@ -57,45 +57,48 @@ TEST_CASE("border flags can hide rules")
 {
 	tablo::Vector2D simple = {tablo::VectorData{"aa", "b"}, tablo::VectorData{"c", "d"}};
 
-	CHECK(tablo::Settings{}.table_border(tablo::EBorderFlag::NONE).add_data(simple).to_string()
+	CHECK(tablo::Settings{}.set_table_border(tablo::EBorderFlag::NONE).add_data(simple).to_string()
 		  == " aa  b \n"
 			 " c   d \n");
 
-	CHECK(tablo::Settings{}.table_border(tablo::EBorderFlag::OUTSIDE).add_data(simple).to_string()
+	CHECK(tablo::Settings{}.set_table_border(tablo::EBorderFlag::OUTSIDE).add_data(simple).to_string()
 		  == "┌───────┐\n"
 			 "│ aa  b │\n"
 			 "│ c   d │\n"
 			 "└───────┘\n");
 
-	CHECK(tablo::Settings{}.table_border(tablo::EBorderFlag::INSIDE_X).add_data(simple).to_string()
+	CHECK(tablo::Settings{}.set_table_border(tablo::EBorderFlag::INSIDE_X).add_data(simple).to_string()
 		  == " aa │ b \n"
 			 " c  │ d \n");
 
-	CHECK(tablo::Settings{}.table_border(tablo::EBorderFlag::INSIDE_Y).add_data(simple).to_string()
+	CHECK(tablo::Settings{}.set_table_border(tablo::EBorderFlag::INSIDE_Y).add_data(simple).to_string()
 		  == " aa  b \n"
 			 "───────\n"
 			 " c   d \n");
 
-	CHECK(tablo::Settings{}.table_border(tablo::EBorderFlag::INSIDE_X | tablo::EBorderFlag::OUTSIDE).add_data(simple).to_string()
+	CHECK(tablo::Settings{}
+			  .set_table_border(tablo::EBorderFlag::INSIDE_X | tablo::EBorderFlag::OUTSIDE)
+			  .add_data(simple)
+			  .to_string()
 		  == "┌────┬───┐\n"
 			 "│ aa │ b │\n"
 			 "│ c  │ d │\n"
 			 "└────┴───┘\n");
 
-	CHECK(tablo::Settings{}.table_border(tablo::EBorderFlag::LEFT_X).add_data(simple).to_string()
+	CHECK(tablo::Settings{}.set_table_border(tablo::EBorderFlag::LEFT_X).add_data(simple).to_string()
 		  == "│ aa  b \n"
 			 "│ c   d \n");
 
-	CHECK(tablo::Settings{}.table_border(tablo::EBorderFlag::RIGHT_X).add_data(simple).to_string()
+	CHECK(tablo::Settings{}.set_table_border(tablo::EBorderFlag::RIGHT_X).add_data(simple).to_string()
 		  == " aa  b │\n"
 			 " c   d │\n");
 
-	CHECK(tablo::Settings{}.table_border(tablo::EBorderFlag::TOP_Y).add_data(simple).to_string()
+	CHECK(tablo::Settings{}.set_table_border(tablo::EBorderFlag::TOP_Y).add_data(simple).to_string()
 		  == "───────\n"
 			 " aa  b \n"
 			 " c   d \n");
 
-	CHECK(tablo::Settings{}.table_border(tablo::EBorderFlag::BOTTOM_Y).add_data(simple).to_string()
+	CHECK(tablo::Settings{}.set_table_border(tablo::EBorderFlag::BOTTOM_Y).add_data(simple).to_string()
 		  == " aa  b \n"
 			 " c   d \n"
 			 "───────\n");
@@ -110,7 +113,7 @@ TEST_CASE("1D data follows direction")
 			 "│ 1 │ 2 │ 3 │\n"
 			 "└───┴───┴───┘\n");
 
-	CHECK(tablo::add_data(row).direction(tablo::EDirection::COLUMN).to_string()
+	CHECK(tablo::add_data(row).set_direction(tablo::EDirection::COLUMN).to_string()
 		  == "┌───┐\n"
 			 "│ 1 │\n"
 			 "├───┤\n"
@@ -131,7 +134,7 @@ TEST_CASE("nullopt continues the previous cell")
 			 "└──────┴──────┴────────┘\n");
 
 	tablo::VectorData rowspan = {"A", std::nullopt, "B"};
-	CHECK(tablo::add_data(rowspan).direction(tablo::EDirection::COLUMN).to_string()
+	CHECK(tablo::add_data(rowspan).set_direction(tablo::EDirection::COLUMN).to_string()
 		  == "┌───┐\n"
 			 "│ A │\n"
 			 "│   │\n"
@@ -151,8 +154,8 @@ TEST_CASE("special cell flags use only the inner edge")
 	tablo::Vector2D ab12 = {tablo::VectorData{"A", "B"}, tablo::VectorData{"1", "2"}};
 
 	CHECK(tablo::Settings{}
-			  .special_cells(tablo::ESpecialCellsFlag::FIRST_ROW)
-			  .special_cell_highlight(tablo::ESpecialCellHighlight::NONE)
+			  .set_special_cells(tablo::ESpecialCellsFlag::FIRST_ROW)
+			  .set_special_cell_highlight(tablo::ESpecialCellHighlight::NONE)
 			  .add_data(ab12)
 			  .to_string()
 		  == "┌───┬───┐\n"
@@ -162,8 +165,8 @@ TEST_CASE("special cell flags use only the inner edge")
 			 "└───┴───┘\n");
 
 	CHECK(tablo::Settings{}
-			  .special_cells(tablo::ESpecialCellsFlag::FIRST_COL)
-			  .special_cell_highlight(tablo::ESpecialCellHighlight::NONE)
+			  .set_special_cells(tablo::ESpecialCellsFlag::FIRST_COL)
+			  .set_special_cell_highlight(tablo::ESpecialCellHighlight::NONE)
 			  .add_data(ab12)
 			  .to_string()
 		  == "┌───╥───┐\n"
@@ -173,8 +176,8 @@ TEST_CASE("special cell flags use only the inner edge")
 			 "└───╨───┘\n");
 
 	CHECK(tablo::Settings{}
-			  .special_cells(tablo::ESpecialCellsFlag::LAST_ROW)
-			  .special_cell_highlight(tablo::ESpecialCellHighlight::NONE)
+			  .set_special_cells(tablo::ESpecialCellsFlag::LAST_ROW)
+			  .set_special_cell_highlight(tablo::ESpecialCellHighlight::NONE)
 			  .add_data(ab12)
 			  .to_string()
 		  == "┌───┬───┐\n"
@@ -184,8 +187,8 @@ TEST_CASE("special cell flags use only the inner edge")
 			 "└───┴───┘\n");
 
 	CHECK(tablo::Settings{}
-			  .special_cells(tablo::ESpecialCellsFlag::LAST_COL)
-			  .special_cell_highlight(tablo::ESpecialCellHighlight::NONE)
+			  .set_special_cells(tablo::ESpecialCellsFlag::LAST_COL)
+			  .set_special_cell_highlight(tablo::ESpecialCellHighlight::NONE)
 			  .add_data(ab12)
 			  .to_string()
 		  == "┌───╥───┐\n"
@@ -199,10 +202,10 @@ TEST_CASE("special cells highlight with bold by default")
 {
 	tablo::Vector2D ab12 = {tablo::VectorData{"A", "B"}, tablo::VectorData{"1", "2"}};
 
-	CHECK(tablo::Settings{}.special_cell_highlight() == tablo::ESpecialCellHighlight::BOLD);
-	CHECK(tablo::Settings{}.special_cells() == tablo::ESpecialCellsFlag::NONE);
+	CHECK(tablo::Settings{}.get_special_cell_highlight() == tablo::ESpecialCellHighlight::BOLD);
+	CHECK(tablo::Settings{}.get_special_cells() == tablo::ESpecialCellsFlag::NONE);
 
-	CHECK(tablo::Settings{}.special_cells(tablo::ESpecialCellsFlag::FIRST_ROW).add_data(ab12).to_string()
+	CHECK(tablo::Settings{}.set_special_cells(tablo::ESpecialCellsFlag::FIRST_ROW).add_data(ab12).to_string()
 		  == "┌───┬───┐\n"
 			 "│ \033[1mA\033[0m │ \033[1mB\033[0m │\n"
 			 "╞═══╪═══╡\n"
@@ -210,8 +213,8 @@ TEST_CASE("special cells highlight with bold by default")
 			 "└───┴───┘\n");
 
 	CHECK(tablo::Settings{}
-			  .special_cells(tablo::ESpecialCellsFlag::FIRST_ROW)
-			  .special_cell_highlight(tablo::ESpecialCellHighlight::UNDERLINE)
+			  .set_special_cells(tablo::ESpecialCellsFlag::FIRST_ROW)
+			  .set_special_cell_highlight(tablo::ESpecialCellHighlight::UNDERLINE)
 			  .add_data(ab12)
 			  .to_string()
 		  == "┌───┬───┐\n"
@@ -221,7 +224,7 @@ TEST_CASE("special cells highlight with bold by default")
 			 "└───┴───┘\n");
 
 	CHECK(tablo::Settings{}
-			  .special_cells(tablo::ESpecialCellsFlag::FIRST_ROW | tablo::ESpecialCellsFlag::FIRST_COL)
+			  .set_special_cells(tablo::ESpecialCellsFlag::FIRST_ROW | tablo::ESpecialCellsFlag::FIRST_COL)
 			  .add_data(ab12)
 			  .to_string()
 		  == "┌───╥───┐\n"
@@ -231,19 +234,90 @@ TEST_CASE("special cells highlight with bold by default")
 			 "└───╨───┘\n");
 
 	tablo::VectorData one_row = {"1", "2", "3"};
-	CHECK(tablo::Settings{}.special_cells(tablo::ESpecialCellsFlag::FIRST_ROW).add_data(one_row).to_string()
+	CHECK(tablo::Settings{}.set_special_cells(tablo::ESpecialCellsFlag::FIRST_ROW).add_data(one_row).to_string()
 		  == "┌───┬───┬───┐\n"
 			 "│ \033[1m1\033[0m │ \033[1m2\033[0m │ \033[1m3\033[0m │\n"
 			 "└───┴───┴───┘\n");
 
 	tablo::Vector2D multiline = {tablo::VectorData{"a\nb", ""}, tablo::VectorData{"c", "d"}};
-	CHECK(tablo::Settings{}.special_cells(tablo::ESpecialCellsFlag::FIRST_ROW).add_data(multiline).to_string()
+	CHECK(tablo::Settings{}.set_special_cells(tablo::ESpecialCellsFlag::FIRST_ROW).add_data(multiline).to_string()
 		  == "┌───┬───┐\n"
 			 "│ \033[1ma\033[0m │   │\n"
 			 "│ \033[1mb\033[0m │   │\n"
 			 "╞═══╪═══╡\n"
 			 "│ c │ d │\n"
 			 "└───┴───┘\n");
+}
+
+TEST_CASE("add flag methods OR onto the current value")
+{
+	tablo::Vector2D simple = {tablo::VectorData{"aa", "b"}, tablo::VectorData{"c", "d"}};
+	tablo::Vector2D ab12 = {tablo::VectorData{"A", "B"}, tablo::VectorData{"1", "2"}};
+
+	CHECK(tablo::Settings{}.get_table_border() == tablo::EBorderFlag::ALL);
+	CHECK(tablo::Settings{}.add_table_border(tablo::EBorderFlag::OUTSIDE).get_table_border() == tablo::EBorderFlag::ALL);
+	CHECK(tablo::Settings{}.add_table_border(tablo::EBorderFlag::NONE).get_table_border() == tablo::EBorderFlag::ALL);
+
+	CHECK(tablo::Settings{}
+			  .set_table_border(tablo::EBorderFlag::NONE)
+			  .add_table_border(tablo::EBorderFlag::OUTSIDE)
+			  .get_table_border()
+		  == tablo::EBorderFlag::OUTSIDE);
+	CHECK(tablo::Settings{}
+			  .set_table_border(tablo::EBorderFlag::NONE)
+			  .add_table_border(tablo::EBorderFlag::OUTSIDE)
+			  .add_data(simple)
+			  .to_string()
+		  == "┌───────┐\n"
+			 "│ aa  b │\n"
+			 "│ c   d │\n"
+			 "└───────┘\n");
+
+	CHECK(tablo::Settings{}
+			  .set_table_border(tablo::EBorderFlag::OUTSIDE)
+			  .add_table_border(tablo::EBorderFlag::INSIDE_X)
+			  .get_table_border()
+		  == (tablo::EBorderFlag::OUTSIDE | tablo::EBorderFlag::INSIDE_X));
+
+	CHECK(tablo::Settings{}.add_special_cells(tablo::ESpecialCellsFlag::FIRST_ROW).get_special_cells()
+		  == tablo::ESpecialCellsFlag::FIRST_ROW);
+	CHECK(tablo::Settings{}
+			  .add_special_cells(tablo::ESpecialCellsFlag::FIRST_ROW)
+			  .add_special_cells(tablo::ESpecialCellsFlag::FIRST_COL)
+			  .get_special_cells()
+		  == (tablo::ESpecialCellsFlag::FIRST_ROW | tablo::ESpecialCellsFlag::FIRST_COL));
+	CHECK(tablo::Settings{}
+			  .add_special_cells(tablo::ESpecialCellsFlag::FIRST_ROW)
+			  .add_special_cells(tablo::ESpecialCellsFlag::FIRST_COL)
+			  .add_data(ab12)
+			  .to_string()
+		  == "┌───╥───┐\n"
+			 "│ \033[1mA\033[0m ║ \033[1mB\033[0m │\n"
+			 "╞═══╬═══╡\n"
+			 "│ \033[1m1\033[0m ║ 2 │\n"
+			 "└───╨───┘\n");
+}
+
+TEST_CASE("set flag methods replace the current value")
+{
+	tablo::Vector2D simple = {tablo::VectorData{"aa", "b"}, tablo::VectorData{"c", "d"}};
+
+	CHECK(tablo::Settings{}.set_table_border(tablo::EBorderFlag::NONE).get_table_border() == tablo::EBorderFlag::NONE);
+	CHECK(tablo::Settings{}.set_table_border(tablo::EBorderFlag::OUTSIDE).get_table_border() == tablo::EBorderFlag::OUTSIDE);
+	CHECK(tablo::Settings{}.set_table_border(tablo::EBorderFlag::NONE).add_data(simple).to_string()
+		  == " aa  b \n"
+			 " c   d \n");
+
+	CHECK(tablo::Settings{}
+			  .set_special_cells(tablo::ESpecialCellsFlag::FIRST_ROW | tablo::ESpecialCellsFlag::FIRST_COL)
+			  .set_special_cells(tablo::ESpecialCellsFlag::NONE)
+			  .get_special_cells()
+		  == tablo::ESpecialCellsFlag::NONE);
+	CHECK(tablo::Settings{}
+			  .add_special_cells(tablo::ESpecialCellsFlag::FIRST_ROW)
+			  .set_special_cells(tablo::ESpecialCellsFlag::LAST_COL)
+			  .get_special_cells()
+		  == tablo::ESpecialCellsFlag::LAST_COL);
 }
 
 TEST_CASE("jagged rows are padded")
@@ -277,7 +351,8 @@ TEST_CASE("invalid spans throw")
 	tablo::Vector2D leading = {tablo::VectorData{std::nullopt, "x"}};
 	CHECK_THROWS_AS((void)tablo::Settings{}.add_data(leading).to_string(), tablo::Error);
 
-	CHECK_THROWS_AS((void)tablo::add_data(tablo::VectorData{std::nullopt, "A"}).direction(tablo::EDirection::COLUMN).to_string(),
+	CHECK_THROWS_AS(
+		(void)tablo::add_data(tablo::VectorData{std::nullopt, "A"}).set_direction(tablo::EDirection::COLUMN).to_string(),
 		tablo::Error);
 }
 
@@ -301,29 +376,29 @@ TEST_CASE("clone copies settings independently")
 {
 	tablo::Vector2D simple = {tablo::VectorData{"aa", "b"}, tablo::VectorData{"c", "d"}};
 	tablo::Settings original;
-	original.table_border(tablo::EBorderFlag::OUTSIDE)
-		.special_cells(tablo::ESpecialCellsFlag::FIRST_ROW)
-		.special_cell_highlight(tablo::ESpecialCellHighlight::UNDERLINE)
-		.direction(tablo::EDirection::COLUMN)
+	original.set_table_border(tablo::EBorderFlag::OUTSIDE)
+		.set_special_cells(tablo::ESpecialCellsFlag::FIRST_ROW)
+		.set_special_cell_highlight(tablo::ESpecialCellHighlight::UNDERLINE)
+		.set_direction(tablo::EDirection::COLUMN)
 		.add_data(simple);
 
 	tablo::Settings copy = original.clone();
-	CHECK(copy.table_border() == original.table_border());
-	CHECK(copy.special_cells() == original.special_cells());
-	CHECK(copy.special_cell_highlight() == original.special_cell_highlight());
-	CHECK(copy.direction() == original.direction());
+	CHECK(copy.get_table_border() == original.get_table_border());
+	CHECK(copy.get_special_cells() == original.get_special_cells());
+	CHECK(copy.get_special_cell_highlight() == original.get_special_cell_highlight());
+	CHECK(copy.get_direction() == original.get_direction());
 	CHECK(copy.to_string() == original.to_string());
 
-	copy.table_border(tablo::EBorderFlag::NONE)
-		.special_cells(tablo::ESpecialCellsFlag::NONE)
-		.special_cell_highlight(tablo::ESpecialCellHighlight::NONE)
-		.direction(tablo::EDirection::ROW)
+	copy.set_table_border(tablo::EBorderFlag::NONE)
+		.set_special_cells(tablo::ESpecialCellsFlag::NONE)
+		.set_special_cell_highlight(tablo::ESpecialCellHighlight::NONE)
+		.set_direction(tablo::EDirection::ROW)
 		.add_data(tablo::VectorData{"x"});
 
-	CHECK(original.table_border() == tablo::EBorderFlag::OUTSIDE);
-	CHECK(original.special_cells() == tablo::ESpecialCellsFlag::FIRST_ROW);
-	CHECK(original.special_cell_highlight() == tablo::ESpecialCellHighlight::UNDERLINE);
-	CHECK(original.direction() == tablo::EDirection::COLUMN);
+	CHECK(original.get_table_border() == tablo::EBorderFlag::OUTSIDE);
+	CHECK(original.get_special_cells() == tablo::ESpecialCellsFlag::FIRST_ROW);
+	CHECK(original.get_special_cell_highlight() == tablo::ESpecialCellHighlight::UNDERLINE);
+	CHECK(original.get_direction() == tablo::EDirection::COLUMN);
 	CHECK(original.to_string()
 		  == "┌───────┐\n"
 			 "│ \033[4maa\033[0m  \033[4mb\033[0m │\n"
@@ -417,7 +492,7 @@ TEST_CASE("mixed eager and lazy rows render together")
 TEST_CASE("lazy 1D data follows column direction")
 {
 	tablo::Settings settings;
-	settings.direction(tablo::EDirection::COLUMN)
+	settings.set_direction(tablo::EDirection::COLUMN)
 		.add_data(std::function<tablo::VectorData()>{[] { return tablo::VectorData{"1", "2", "3"}; }});
 
 	CHECK(settings.to_string()
