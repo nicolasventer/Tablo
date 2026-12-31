@@ -122,6 +122,8 @@ std::string table = settings.to_string();
 
 `const char*` and `std::string_view` cells are copied when the table is rendered. The pointed-to characters must stay valid until `to_string()`.
 
+`get_terminal_size()` returns the visible stdout terminal size. `width` and `height` are `0` when stdout is not a terminal or the query fails.
+
 On Windows, `to_string()` sets the console output code page to UTF-8 so the CP437 glyphs display correctly. Windows Terminal already uses UTF-8. In `cmd.exe` you can also run `chcp 65001`.
 
 ## API
@@ -249,6 +251,15 @@ namespace tablo
 	Settings add_data(const Vector1D& data);
 	// Return default settings that already hold the given 2D data.
 	Settings add_data(const Vector2D& data);
+
+	struct TerminalSize
+	{
+		size_t width = 0;
+		size_t height = 0;
+	};
+
+	// Return the visible stdout terminal size. Width and height are 0 when stdout is not a terminal or the query fails.
+	[[nodiscard]] TerminalSize get_terminal_size();
 
 	// Pipe tag. `| render()` calls Settings::to_string().
 	struct render_tag {};

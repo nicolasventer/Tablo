@@ -20,6 +20,10 @@
 #define NOMINMAX
 #endif
 #include <windows.h>
+#elif defined(__unix__) || defined(__APPLE__)
+#include <unistd.h>
+
+#include <sys/ioctl.h>
 #endif
 
 namespace tablo
@@ -151,6 +155,15 @@ namespace tablo
 	Settings add_data(const Vector1D& data);
 	// Return default settings that already hold the given 2D data.
 	Settings add_data(const Vector2D& data);
+
+	struct TerminalSize
+	{
+		size_t width = 0;
+		size_t height = 0;
+	};
+
+	// Return the visible stdout terminal size. Width and height are 0 when stdout is not a terminal or the query fails.
+	[[nodiscard]] TerminalSize get_terminal_size();
 
 	// Pipe tag. `| render()` calls Settings::to_string().
 	struct render_tag
@@ -503,6 +516,36 @@ namespace tablo
 		Settings settings;
 		settings.add_data(data);
 		return settings;
+	}
+
+	// Return the visible stdout terminal size. Width and height are 0 when stdout is not a terminal or the query fails.
+	inline TerminalSize get_terminal_size()
+	{
+		TerminalSize size;
+
+#ifdef _WIN32
+		HANDLE output = GetStdHandle(STD_OUTPUT_HANDLE);
+		if (output == INVALID_HANDLE_VALUE || output == nullptr) return size;
+
+		CONSOLE_SCREEN_BUFFER_INFO info{};
+		if (GetConsoleScreenBufferInfo(output, &info) == 0) return size;
+
+		const int width = static_cast<int>(info.srWindow.Right) - static_cast<int>(info.srWindow.Left) + 1;
+		const int height = static_cast<int>(info.srWindow.Bottom) - static_cast<int>(info.srWindow.Top) + 1;
+		if (width <= 0 || height <= 0) return size;
+
+		size.width = static_cast<size_t>(width);
+		size.height = static_cast<size_t>(height);
+#elif defined(__unix__) || defined(__APPLE__)
+		winsize window{};
+		if (ioctl(STDOUT_FILENO, TIOCGWINSZ, &window) != 0) return size;
+		if (window.ws_col == 0 || window.ws_row == 0) return size;
+
+		size.width = window.ws_col;
+		size.height = window.ws_row;
+#endif
+
+		return size;
 	}
 
 	// Return the pipe tag that renders a table string.

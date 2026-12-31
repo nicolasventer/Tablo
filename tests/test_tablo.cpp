@@ -890,3 +890,11 @@ TEST_CASE("set_align and get_align reject an index below -1")
 	CHECK_THROWS_AS((void)tablo::Settings{}.set_align(tablo::EAlign::RIGHT, -2), tablo::Error);
 	CHECK_THROWS_AS((void)tablo::Settings{}.get_align(-2), tablo::Error);
 }
+
+TEST_CASE("get_terminal_size returns 0x0 or a positive stdout size")
+{
+	const tablo::TerminalSize size = tablo::get_terminal_size();
+	const bool unknown = size.width == 0 && size.height == 0;
+	const bool known = size.width > 0 && size.height > 0;
+	CHECK((unknown || known));
+}
