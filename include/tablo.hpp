@@ -42,7 +42,7 @@ namespace tablo
 		ALL = INSIDE | OUTSIDE
 	};
 
-	enum class EDoubleBorderFlag : uint8_t
+	enum class ESpecialCellsFlag : uint8_t
 	{
 		NONE = 0,
 		FIRST_ROW = 1U << 0,
@@ -51,10 +51,17 @@ namespace tablo
 		LAST_COL = 1U << 3
 	};
 
+	enum class ESpecialCellHighlight : uint8_t
+	{
+		NONE,
+		BOLD,
+		UNDERLINE
+	};
+
 	// Combine two border-rule flags.
 	constexpr EBorderFlag operator|(EBorderFlag lhs, EBorderFlag rhs) noexcept;
-	// Combine two double-border flags.
-	constexpr EDoubleBorderFlag operator|(EDoubleBorderFlag lhs, EDoubleBorderFlag rhs) noexcept;
+	// Combine two special-cell flags.
+	constexpr ESpecialCellsFlag operator|(ESpecialCellsFlag lhs, ESpecialCellsFlag rhs) noexcept;
 
 	enum class EDirection : uint8_t
 	{
@@ -83,8 +90,10 @@ namespace tablo
 
 		// Set which table rules are drawn.
 		Settings& table_border(EBorderFlag value);
-		// Set which inner edges use double-line glyphs.
-		Settings& double_border(EDoubleBorderFlag value);
+		// Set which first or last rows or columns are treated as special cells.
+		Settings& special_cells(ESpecialCellsFlag value);
+		// Set how special cells are highlighted.
+		Settings& special_cell_highlight(ESpecialCellHighlight value);
 		// Set whether 1D data is laid out as a row or a column.
 		Settings& direction(EDirection value);
 		// Append eager 1D table data as one row.
@@ -94,8 +103,10 @@ namespace tablo
 
 		// Return the current border-rule flags.
 		[[nodiscard]] EBorderFlag table_border() const noexcept;
-		// Return the current double-border flags.
-		[[nodiscard]] EDoubleBorderFlag double_border() const noexcept;
+		// Return the current special-cell flags.
+		[[nodiscard]] ESpecialCellsFlag special_cells() const noexcept;
+		// Return the current special-cell highlight.
+		[[nodiscard]] ESpecialCellHighlight special_cell_highlight() const noexcept;
 		// Return the current 1D layout direction.
 		[[nodiscard]] EDirection direction() const noexcept;
 
@@ -107,7 +118,8 @@ namespace tablo
 
 	private:
 		EBorderFlag table_border_ = EBorderFlag::ALL;
-		EDoubleBorderFlag double_border_ = EDoubleBorderFlag::NONE;
+		ESpecialCellsFlag special_cells_ = ESpecialCellsFlag::NONE;
+		ESpecialCellHighlight special_cell_highlight_ = ESpecialCellHighlight::BOLD;
 		EDirection direction_ = EDirection::ROW;
 		Vector2D data_2d_;
 	};
@@ -146,7 +158,7 @@ namespace tablo
 			std::vector<std::vector<std::string>> cell_lines;
 		};
 
-		// Set the Windows console output code page to UTF-8 so box-drawing glyphs display correctly.
+		// Set the Windows console output code page to UTF-8 and enable ANSI escape sequences.
 		void enable_utf8();
 		// Return true when `flags` contains `bit`.
 		template <typename T> bool has_flag(T flags, T bit) noexcept;
@@ -161,7 +173,8 @@ namespace tablo
 		// Split cell text on `\n` and drop `\r`.
 		std::vector<std::string> split_lines(const std::string& text);
 		// Left-align `text` in a field of `width` columns, with one space of horizontal padding.
-		std::string pad_line(std::string_view text, size_t width);
+		// Apply `highlight` to non-empty text after measuring its unstyled display width.
+		std::string pad_line(std::string_view text, size_t width, ESpecialCellHighlight highlight);
 		// Convert one cell value to display text.
 		std::string cell_text(const CellData& cell);
 		// Evaluate a lazy row, or return the stored eager row.
@@ -184,6 +197,8 @@ namespace tablo
 
 		// Return true when the cell occupies the given row and column.
 		bool cell_covers(const Cell& cell, size_t row, size_t col) noexcept;
+		// Return true when the origin cell covers a flagged special row or column.
+		bool cell_is_special(const Grid& grid, const Settings& settings, const Cell& cell) noexcept;
 		// Return the origin cell that owns the given grid slot.
 		const Cell& origin_cell(const Grid& grid, size_t row, size_t col);
 		// Return true when the cell at this slot continues into the next row.
@@ -268,11 +283,11 @@ namespace tablo
 			static_cast<uint8_t>(lhs) | static_cast<uint8_t>(rhs));
 	}
 
-	// Combine two double-border flags.
-	constexpr EDoubleBorderFlag operator|(EDoubleBorderFlag lhs, EDoubleBorderFlag rhs) noexcept
+	// Combine two special-cell flags.
+	constexpr ESpecialCellsFlag operator|(ESpecialCellsFlag lhs, ESpecialCellsFlag rhs) noexcept
 	{
 		// Combined flag values are valid even when they are not named enumerators.
-		return static_cast<EDoubleBorderFlag>( // NOLINT(clang-analyzer-optin.core.EnumCastOutOfRange)
+		return static_cast<ESpecialCellsFlag>( // NOLINT(clang-analyzer-optin.core.EnumCastOutOfRange)
 			static_cast<uint8_t>(lhs) | static_cast<uint8_t>(rhs));
 	}
 
@@ -286,10 +301,17 @@ namespace tablo
 		return *this;
 	}
 
-	// Set which inner edges use double-line glyphs.
-	inline Settings& Settings::double_border(EDoubleBorderFlag value)
+	// Set which first or last rows or columns are treated as special cells.
+	inline Settings& Settings::special_cells(ESpecialCellsFlag value)
 	{
-		double_border_ = value;
+		special_cells_ = value;
+		return *this;
+	}
+
+	// Set how special cells are highlighted.
+	inline Settings& Settings::special_cell_highlight(ESpecialCellHighlight value)
+	{
+		special_cell_highlight_ = value;
 		return *this;
 	}
 
@@ -317,8 +339,11 @@ namespace tablo
 	// Return the current border-rule flags.
 	inline EBorderFlag Settings::table_border() const noexcept { return table_border_; }
 
-	// Return the current double-border flags.
-	inline EDoubleBorderFlag Settings::double_border() const noexcept { return double_border_; }
+	// Return the current special-cell flags.
+	inline ESpecialCellsFlag Settings::special_cells() const noexcept { return special_cells_; }
+
+	// Return the current special-cell highlight.
+	inline ESpecialCellHighlight Settings::special_cell_highlight() const noexcept { return special_cell_highlight_; }
 
 	// Return the current 1D layout direction.
 	inline EDirection Settings::direction() const noexcept { return direction_; }
@@ -360,11 +385,17 @@ namespace tablo
 	namespace detail
 	{
 
-		// Set the Windows console output code page to UTF-8 so box-drawing glyphs display correctly.
+		// Set the Windows console output code page to UTF-8 and enable ANSI escape sequences.
 		inline void enable_utf8()
 		{
 #ifdef _WIN32
 			SetConsoleOutputCP(CP_UTF8);
+			HANDLE output = GetStdHandle(STD_OUTPUT_HANDLE);
+			if (output == INVALID_HANDLE_VALUE || output == nullptr) return;
+
+			DWORD mode = 0;
+			if (GetConsoleMode(output, &mode) == 0) return;
+			SetConsoleMode(output, mode | ENABLE_VIRTUAL_TERMINAL_PROCESSING);
 #endif
 		}
 
@@ -487,10 +518,21 @@ namespace tablo
 		}
 
 		// Left-align `text` in a field of `width` columns, with one space of horizontal padding.
-		inline std::string pad_line(std::string_view text, size_t width)
+		// Apply `highlight` to non-empty text after measuring its unstyled display width.
+		inline std::string pad_line(std::string_view text, size_t width, ESpecialCellHighlight highlight)
 		{
 			std::string out(PADDING_X, ' ');
+			if (!text.empty())
+			{
+				switch (highlight)
+				{
+				case ESpecialCellHighlight::BOLD:	   out += "\033[1m"; break;
+				case ESpecialCellHighlight::UNDERLINE: out += "\033[4m"; break;
+				case ESpecialCellHighlight::NONE:	   break;
+				}
+			}
 			out.append(text);
+			if (!text.empty() && highlight != ESpecialCellHighlight::NONE) out += "\033[0m";
 			const auto used = PADDING_X + display_width(text);
 			if (used < width) out.append(width - used, ' ');
 			return out;
@@ -669,6 +711,23 @@ namespace tablo
 			return row >= cell.row && row < cell.row + cell.row_span && col >= cell.col && col < cell.col + cell.col_span;
 		}
 
+		// Return true when the origin cell covers a flagged special row or column.
+		inline bool cell_is_special(const Grid& grid, const Settings& settings, const Cell& cell) noexcept
+		{
+			const ESpecialCellsFlag flags = settings.special_cells();
+			if (grid.row_count > 0 && has_flag(flags, ESpecialCellsFlag::FIRST_ROW) && cell_covers(cell, 0, cell.col))
+				return true;
+			if (grid.row_count > 0 && has_flag(flags, ESpecialCellsFlag::LAST_ROW)
+				&& cell_covers(cell, grid.row_count - 1, cell.col))
+				return true;
+			if (grid.col_count > 0 && has_flag(flags, ESpecialCellsFlag::FIRST_COL) && cell_covers(cell, cell.row, 0))
+				return true;
+			if (grid.col_count > 0 && has_flag(flags, ESpecialCellsFlag::LAST_COL)
+				&& cell_covers(cell, cell.row, grid.col_count - 1))
+				return true;
+			return false;
+		}
+
 		// Return the origin cell that owns the given grid slot.
 		inline const Cell& origin_cell(const Grid& grid, size_t row, size_t col) { return grid.cells[grid.origin[row][col]]; }
 
@@ -734,10 +793,10 @@ namespace tablo
 		{
 			if (!horizontal_rule_present(grid, settings, border_row, col)) return 0;
 
-			const EDoubleBorderFlag flags = settings.double_border();
+			const ESpecialCellsFlag flags = settings.special_cells();
 			bool doubled = false;
-			if (grid.row_count > 1 && border_row == 1 && has_flag(flags, EDoubleBorderFlag::FIRST_ROW)) doubled = true;
-			if (grid.row_count > 1 && border_row + 1 == grid.row_count && has_flag(flags, EDoubleBorderFlag::LAST_ROW))
+			if (grid.row_count > 1 && border_row == 1 && has_flag(flags, ESpecialCellsFlag::FIRST_ROW)) doubled = true;
+			if (grid.row_count > 1 && border_row + 1 == grid.row_count && has_flag(flags, ESpecialCellsFlag::LAST_ROW))
 				doubled = true;
 			return doubled ? 2 : 1;
 		}
@@ -747,10 +806,10 @@ namespace tablo
 		{
 			if (!vertical_rule_present(grid, settings, border_col, row)) return 0;
 
-			const EDoubleBorderFlag flags = settings.double_border();
+			const ESpecialCellsFlag flags = settings.special_cells();
 			bool doubled = false;
-			if (grid.col_count > 1 && border_col == 1 && has_flag(flags, EDoubleBorderFlag::FIRST_COL)) doubled = true;
-			if (grid.col_count > 1 && border_col + 1 == grid.col_count && has_flag(flags, EDoubleBorderFlag::LAST_COL))
+			if (grid.col_count > 1 && border_col == 1 && has_flag(flags, ESpecialCellsFlag::FIRST_COL)) doubled = true;
+			if (grid.col_count > 1 && border_col + 1 == grid.col_count && has_flag(flags, ESpecialCellsFlag::LAST_COL))
 				doubled = true;
 			return doubled ? 2 : 1;
 		}
@@ -991,7 +1050,9 @@ namespace tablo
 			const auto offset = visual_offset(grid, layout, settings, cell, row, line);
 			const std::string empty;
 			const std::string& txt = offset < layout.cell_lines[index].size() ? layout.cell_lines[index][offset] : empty;
-			out += pad_line(txt, spanned_width(layout, settings, cell));
+			const ESpecialCellHighlight highlight
+				= cell_is_special(grid, settings, cell) ? settings.special_cell_highlight() : ESpecialCellHighlight::NONE;
+			out += pad_line(txt, spanned_width(layout, settings, cell), highlight);
 		}
 
 		// Draw a top or bottom outer border line.

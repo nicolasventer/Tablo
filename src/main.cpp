@@ -14,7 +14,7 @@ int main()
 
 	tablo::Settings settings;
 	settings.table_border(tablo::EBorderFlag::ALL)
-		.double_border(tablo::EDoubleBorderFlag::FIRST_ROW)
+		.special_cells(tablo::ESpecialCellsFlag::FIRST_ROW)
 		.add_data(header)
 		.add_data(washer)
 		.add_data([&]() -> tablo::VectorData { return {"bolt", qty, ready, note}; });

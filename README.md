@@ -13,7 +13,8 @@ You fill `VectorData`, `Vector1D`, or `Vector2D`, configure a fluent `Settings` 
 - `Vector1D` is one row: either a `VectorData` or a function that returns `VectorData`
 - `std::nullopt` continues the previous cell as a colspan, or as a rowspan in 1D column mode
 - Configurable border rules through `EBorderFlag`
-- Double-line inner edges on the first or last row or column through `EDoubleBorderFlag`
+- Special first or last rows or columns through `ESpecialCellsFlag`, with double-line inner edges and optional highlighting
+- Special-cell highlighting through `ESpecialCellHighlight` (`NONE`, `BOLD`, or `UNDERLINE`; default `BOLD`)
 - 1D layout as a row or a column through `EDirection`
 
 ## Examples
@@ -36,7 +37,7 @@ int main()
 
 	tablo::Settings settings;
 	settings.table_border(tablo::EBorderFlag::ALL)
-		.double_border(tablo::EDoubleBorderFlag::FIRST_ROW)
+		.special_cells(tablo::ESpecialCellsFlag::FIRST_ROW)
 		.add_data(header)
 		.add_data(washer)
 		.add_data([&]() -> tablo::VectorData { return {"bolt", qty, ready, note}; });
@@ -133,17 +134,24 @@ namespace tablo
 		ALL = INSIDE | OUTSIDE
 	};
 
-	enum class EDoubleBorderFlag : uint8_t
+	enum class ESpecialCellsFlag : uint8_t
 	{
 		NONE = 0,
-		FIRST_ROW = 1U << 0, // bottom of the first row
-		FIRST_COL = 1U << 1, // right of the first column
-		LAST_ROW = 1U << 2,  // top of the last row
-		LAST_COL = 1U << 3   // left of the last column
+		FIRST_ROW = 1U << 0, // first row
+		FIRST_COL = 1U << 1, // first column
+		LAST_ROW = 1U << 2,  // last row
+		LAST_COL = 1U << 3   // last column
+	};
+
+	enum class ESpecialCellHighlight : uint8_t
+	{
+		NONE,
+		BOLD,
+		UNDERLINE
 	};
 
 	constexpr EBorderFlag operator|(EBorderFlag lhs, EBorderFlag rhs) noexcept;
-	constexpr EDoubleBorderFlag operator|(EDoubleBorderFlag lhs, EDoubleBorderFlag rhs) noexcept;
+	constexpr ESpecialCellsFlag operator|(ESpecialCellsFlag lhs, ESpecialCellsFlag rhs) noexcept;
 
 	enum class EDirection : uint8_t
 	{
@@ -168,13 +176,15 @@ namespace tablo
 	{
 	public:
 		// Create settings with default borders, direction, and empty data.
-		// Defaults: EBorderFlag::ALL, EDoubleBorderFlag::NONE, EDirection::ROW.
+		// Defaults: EBorderFlag::ALL, ESpecialCellsFlag::NONE, ESpecialCellHighlight::BOLD, EDirection::ROW.
 		Settings() noexcept;
 
 		// Set which table rules are drawn.
 		Settings& table_border(EBorderFlag value);
-		// Set which inner edges use double-line glyphs.
-		Settings& double_border(EDoubleBorderFlag value);
+		// Set which first or last rows or columns are treated as special cells.
+		Settings& special_cells(ESpecialCellsFlag value);
+		// Set how special cells are highlighted.
+		Settings& special_cell_highlight(ESpecialCellHighlight value);
 		// Set whether 1D data is laid out as a row or a column.
 		Settings& direction(EDirection value);
 		// Append eager 1D table data as one row.
@@ -188,8 +198,10 @@ namespace tablo
 
 		// Return the current border-rule flags.
 		[[nodiscard]] EBorderFlag table_border() const noexcept;
-		// Return the current double-border flags.
-		[[nodiscard]] EDoubleBorderFlag double_border() const noexcept;
+		// Return the current special-cell flags.
+		[[nodiscard]] ESpecialCellsFlag special_cells() const noexcept;
+		// Return the current special-cell highlight.
+		[[nodiscard]] ESpecialCellHighlight special_cell_highlight() const noexcept;
 		// Return the current 1D layout direction.
 		[[nodiscard]] EDirection direction() const noexcept;
 
@@ -207,7 +219,9 @@ namespace tablo
 }
 ```
 
-Setters return `Settings&` so they can be chained. `EBorderFlag` and `EDoubleBorderFlag` values can be combined with `|`.
+Setters return `Settings&` so they can be chained. `EBorderFlag` and `ESpecialCellsFlag` values can be combined with `|`.
+
+`ESpecialCellsFlag` marks the first or last row or column as special. Those cells keep a double-line inner edge when the table has more than one row or column, and their text is highlighted according to `special_cell_highlight`. Highlighting uses ANSI escape sequences and does not change column widths.
 
 ### Spans
 
