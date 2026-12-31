@@ -2,14 +2,15 @@
 
 ## Description
 
-`Tablo` is a header-only C++20 library that renders string tables for the terminal.
-You fill a `Vector1D` or `Vector2D`, configure a fluent `Settings` object, and get a
+`Tablo` is a header-only C++20 library that renders typed tables for the terminal.
+You fill `VectorData`, `Vector1D`, or `Vector2D`, configure a fluent `Settings` object, and get a
 `std::string` drawn with CP437 box-drawing characters.
 
 ## Features
 
 - Single header: `#include <tablo.hpp>`
-- `Vector1D` and `Vector2D` cells as `std::optional<std::string>`
+- Cells as `CellData`: `bool`, `int`, `float`, `double`, `size_t`, `uint32_t`, `const char*`, `std::string`, or `std::string_view`
+- `Vector1D` is one row: either a `VectorData` or a function that returns `VectorData`
 - `std::nullopt` continues the previous cell as a colspan, or as a rowspan in 1D column mode
 - Configurable border rules through `EBorderFlag`
 - Double-line inner edges on the first or last row or column through `EDoubleBorderFlag`
@@ -19,54 +20,65 @@ You fill a `Vector1D` or `Vector2D`, configure a fluent `Settings` object, and g
 
 ```cpp
 #include <tablo.hpp>
+
+#include <functional>
 #include <iostream>
-#include <optional>
+#include <string>
 
 int main()
 {
-	tablo::Vector2D rows = {
-		{ "Part", "Qty", "Note" },
-		{ "bolt", "12", "M6" },
-		{ "washer", "24", "fits M6\nspare in bin 4" },
-		{ "hex nut", "12", "zinc" },
-		{ "steel bracket", "4", "wall mount" },
-		{ "cable tie", "50", "black" },
-		{ "dowel pin", "8", "6 mm" }
-	};
+	const tablo::VectorData header = {"Item", "Qty", "Ready", "Note"};
+	const tablo::VectorData washer = {"washer", 24, true, std::string("zinc")};
 
-	std::cout << tablo::Settings{}
-					 .table_border(tablo::EBorderFlag::ALL)
-					 .double_border(tablo::EDoubleBorderFlag::FIRST_ROW)
-					 .add_data(rows)
-					 .to_string();
+	int qty = 12;
+	bool ready = false;
+	std::string note = "bin 4";
+
+	tablo::Settings settings;
+	settings.table_border(tablo::EBorderFlag::ALL)
+		.double_border(tablo::EDoubleBorderFlag::FIRST_ROW)
+		.add_data(header)
+		.add_data(washer)
+		.add_data([&]() -> tablo::VectorData { return {"bolt", qty, ready, note}; });
+
+	std::cout << settings.to_string() << '\n';
+
+	qty = 24;
+	ready = true;
+	note = "restocked";
+
+	std::cout << settings.to_string();
 }
 ```
 
-Expected output:
+First render:
 
 ```txt
-┌───────────────┬─────┬────────────────┐
-│ Part          │ Qty │ Note           │
-╞═══════════════╪═════╪════════════════╡
-│ bolt          │ 12  │ M6             │
-├───────────────┼─────┼────────────────┤
-│ washer        │ 24  │ fits M6        │
-│               │     │ spare in bin 4 │
-├───────────────┼─────┼────────────────┤
-│ hex nut       │ 12  │ zinc           │
-├───────────────┼─────┼────────────────┤
-│ steel bracket │ 4   │ wall mount     │
-├───────────────┼─────┼────────────────┤
-│ cable tie     │ 50  │ black          │
-├───────────────┼─────┼────────────────┤
-│ dowel pin     │ 8   │ 6 mm           │
-└───────────────┴─────┴────────────────┘
+┌────────┬─────┬───────┬───────┐
+│ Item   │ Qty │ Ready │ Note  │
+╞════════╪═════╪═══════╪═══════╡
+│ washer │ 24  │ true  │ zinc  │
+├────────┼─────┼───────┼───────┤
+│ bolt   │ 12  │ false │ bin 4 │
+└────────┴─────┴───────┴───────┘
+```
+
+Second render, after the captured values change:
+
+```txt
+┌────────┬─────┬───────┬───────────┐
+│ Item   │ Qty │ Ready │ Note      │
+╞════════╪═════╪═══════╪═══════════╡
+│ washer │ 24  │ true  │ zinc      │
+├────────┼─────┼───────┼───────────┤
+│ bolt   │ 24  │ true  │ restocked │
+└────────┴─────┴───────┴───────────┘
 ```
 
 1D data:
 
 ```cpp
-tablo::Vector1D values = { "1", "22", "333" };
+const tablo::VectorData values = {1, 22, 333};
 std::cout << tablo::add_data(values).to_string();
 std::cout << tablo::add_data(values).direction(tablo::EDirection::COLUMN).to_string();
 ```
@@ -86,15 +98,11 @@ settings.add_data(rows);
 std::string table = settings.to_string();
 ```
 
-`add_data` appends rows onto the settings object. `Vector1D` is stored as one row.
+`add_data` appends rows onto the settings object. `VectorData` is stored as one eager row. `Vector1D` stores one eager or lazy row. Functions run in `to_string()`, so a later call can show updated captured values.
 
-On Windows, use a UTF-8 console so the CP437 glyphs display correctly:
+`const char*` and `std::string_view` cells are copied when the table is rendered. The pointed-to characters must stay valid until `to_string()`.
 
-```cpp
-SetConsoleOutputCP(CP_UTF8);
-```
-
-Windows Terminal already uses UTF-8. In `cmd.exe` you can also run `chcp 65001`.
+On Windows, `to_string()` sets the console output code page to UTF-8 so the CP437 glyphs display correctly. Windows Terminal already uses UTF-8. In `cmd.exe` you can also run `chcp 65001`.
 
 ## API
 
@@ -142,14 +150,17 @@ namespace tablo
 		COLUMN
 	};
 
-	using Vector1D = std::vector<std::optional<std::string>>;
+	using CellValue = std::variant<bool, int, float, double, size_t, uint32_t, const char*, std::string, std::string_view>;
+	using CellData = std::optional<CellValue>;
+	using VectorData = std::vector<CellData>;
+	using Vector1D = std::variant<VectorData, std::function<VectorData()>>;
 	using Vector2D = std::vector<Vector1D>;
 
 	class Error : public std::runtime_error
 	{
 	public:
 		// Construct a Tablo error with the given message.
-		explicit Error(std::string const& message);
+		explicit Error(const std::string& message);
 	};
 
 	class Settings
@@ -165,10 +176,14 @@ namespace tablo
 		Settings& double_border(uint8_t value);
 		// Set whether 1D data is laid out as a row or a column.
 		Settings& direction(EDirection value);
-		// Append 1D table data as one row.
-		Settings& add_data(Vector1D const& data);
+		// Append eager 1D table data as one row.
+		Settings& add_data(const VectorData& data);
+		// Append one eager or lazy row.
+		Settings& add_data(const Vector1D& data);
+		// Append one lazy row.
+		Settings& add_data(std::function<VectorData()> data);
 		// Append every row of 2D table data.
-		Settings& add_data(Vector2D const& data);
+		Settings& add_data(const Vector2D& data);
 
 		// Return the current border-rule flags.
 		[[nodiscard]] uint8_t table_border() const noexcept;
@@ -185,9 +200,9 @@ namespace tablo
 	};
 
 	// Return default settings that already hold the given 1D data.
-	Settings add_data(Vector1D const& data);
+	Settings add_data(const Vector1D& data);
 	// Return default settings that already hold the given 2D data.
-	Settings add_data(Vector2D const& data);
+	Settings add_data(const Vector2D& data);
 }
 ```
 

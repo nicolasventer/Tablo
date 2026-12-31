@@ -1,53 +1,35 @@
 #include <iostream>
-#include <optional>
 #include <string>
 
 #include <tablo.hpp>
 
-#ifdef _WIN32
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#include <windows.h>
-#endif
-
-namespace
-{
-
-	void enable_utf8()
-	{
-#ifdef _WIN32
-		SetConsoleOutputCP(CP_UTF8);
-#endif
-	}
-
-} // namespace
-
 int main()
 {
-	enable_utf8();
+	const tablo::VectorData header = {"Item", "Qty", "Ready", "Note"};
+	const tablo::VectorData washer = {"washer", 24, true, std::string("zinc")};
 
-	tablo::Vector2D rows = {{"Part", "Qty", "Note"},
-		{"bolt", "12", "M6"},
-		{"washer", "24", "fits M6\nspare in bin 4"},
-		{"hex nut", "12", "zinc"},
-		{"steel bracket", "4", "wall mount"},
-		{"cable tie", "50", "black"},
-		{"dowel pin", "8", "6 mm"}};
+	int qty = 12;
+	bool ready = false;
+	std::string note = "bin 4";
 
-	std::cout << tablo::Settings{}
-					 .table_border(tablo::EBorderFlag::ALL)
-					 .double_border(tablo::EDoubleBorderFlag::FIRST_ROW)
-					 .add_data(rows)
-					 .to_string()
-			  << '\n';
+	tablo::Settings settings;
+	settings.table_border(tablo::EBorderFlag::ALL)
+		.double_border(tablo::EDoubleBorderFlag::FIRST_ROW)
+		.add_data(header)
+		.add_data(washer)
+		.add_data([&]() -> tablo::VectorData { return {"bolt", qty, ready, note}; });
 
-	tablo::Vector1D values = {"1", "22", "333"};
+	std::cout << settings.to_string() << '\n';
+
+	qty = 24;
+	ready = true;
+	note = "restocked";
+
+	std::cout << settings.to_string() << '\n';
+
+	const tablo::VectorData values = {1, 22, 333};
 	std::cout << tablo::add_data(values).to_string() << '\n';
-	std::cout << tablo::add_data(values).direction(tablo::EDirection::COLUMN).to_string() << '\n';
-
-	tablo::Vector2D plain = {{"aa", "b"}, {"c", "dddd"}};
-	std::cout << tablo::add_data(plain).to_string();
+	std::cout << tablo::add_data(values).direction(tablo::EDirection::COLUMN).to_string();
 
 	return 0;
 }

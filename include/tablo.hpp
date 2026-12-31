@@ -3,12 +3,23 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <optional>
+#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <utility>
+#include <variant>
 #include <vector>
+
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
 
 namespace tablo
 {
@@ -48,14 +59,17 @@ namespace tablo
 		COLUMN
 	};
 
-	using Vector1D = std::vector<std::optional<std::string>>;
+	using CellValue = std::variant<bool, int, float, double, size_t, uint32_t, const char*, std::string, std::string_view>;
+	using CellData = std::optional<CellValue>;
+	using VectorData = std::vector<CellData>;
+	using Vector1D = std::variant<VectorData, std::function<VectorData()>>;
 	using Vector2D = std::vector<Vector1D>;
 
 	class Error : public std::runtime_error
 	{
 	public:
 		// Construct a Tablo error with the given message.
-		explicit Error(std::string const& message);
+		explicit Error(const std::string& message);
 	};
 
 	class Settings
@@ -70,10 +84,10 @@ namespace tablo
 		Settings& double_border(uint8_t value);
 		// Set whether 1D data is laid out as a row or a column.
 		Settings& direction(EDirection value);
-		// Append 1D table data as one row.
-		Settings& add_data(Vector1D const& data);
+		// Append eager 1D table data as one row.
+		Settings& add_data(const Vector1D& data);
 		// Append every row of 2D table data.
-		Settings& add_data(Vector2D const& data);
+		Settings& add_data(const Vector2D& data);
 
 		// Return the current border-rule flags.
 		[[nodiscard]] uint8_t table_border() const noexcept;
@@ -96,9 +110,9 @@ namespace tablo
 	};
 
 	// Return default settings that already hold the given 1D data.
-	Settings add_data(Vector1D const& data);
+	Settings add_data(const Vector1D& data);
 	// Return default settings that already hold the given 2D data.
-	Settings add_data(Vector2D const& data);
+	Settings add_data(const Vector2D& data);
 
 	namespace detail
 	{
@@ -129,6 +143,8 @@ namespace tablo
 			std::vector<std::vector<std::string>> cell_lines;
 		};
 
+		// Set the Windows console output code page to UTF-8 so box-drawing glyphs display correctly.
+		void enable_utf8();
 		// Return true when `flags` contains `bit`.
 		bool has_flag(uint32_t flags, uint32_t bit) noexcept;
 		// Decode one UTF-8 code point starting at `index`. Writes the code point and returns the number of bytes consumed.
@@ -140,44 +156,50 @@ namespace tablo
 		// Return the terminal display width of a UTF-8 string.
 		size_t display_width(std::string_view text);
 		// Split cell text on `\n` and drop `\r`.
-		std::vector<std::string> split_lines(std::string const& text);
+		std::vector<std::string> split_lines(const std::string& text);
 		// Left-align `text` in a field of `width` columns, with one space of horizontal padding.
 		std::string pad_line(std::string_view text, size_t width);
+		// Convert one cell value to display text.
+		std::string cell_text(const CellData& cell);
+		// Evaluate a lazy row, or return the stored eager row.
+		VectorData materialize_row(const Vector1D& row);
+		// Evaluate every stored row.
+		std::vector<VectorData> materialize(const Vector2D& data);
 
 		// Turn one data row into origin cells, treating `nullopt` as a colspan continuation.
-		void expand_row(Vector1D const& row, size_t row_index, Grid& grid);
+		void expand_row(const VectorData& row, size_t row_index, Grid& grid);
 		// Turn 1D column data into origin cells, treating `nullopt` as a rowspan continuation.
-		void expand_column(Vector1D const& data, Grid& grid);
+		void expand_column(const VectorData& data, Grid& grid);
 		// Add empty cells so every row has the same column count.
 		void pad_jagged_rows(Grid& grid);
 		// Fill the occupancy grid so each slot points at its origin cell.
 		void index_origins(Grid& grid);
 		// Build a grid from 2D data.
-		Grid make_grid(Vector2D const& data);
+		Grid make_grid(const std::vector<VectorData>& data);
 		// Build a grid from 1D data using the selected direction.
-		Grid make_grid(Vector1D const& data, EDirection direction);
+		Grid make_grid(const VectorData& data, EDirection direction);
 
 		// Return true when the cell occupies the given row and column.
-		bool cell_covers(Cell const& cell, size_t row, size_t col) noexcept;
+		bool cell_covers(const Cell& cell, size_t row, size_t col) noexcept;
 		// Return the origin cell that owns the given grid slot.
-		Cell const& origin_cell(Grid const& grid, size_t row, size_t col);
+		const Cell& origin_cell(const Grid& grid, size_t row, size_t col);
 		// Return true when the cell at this slot continues into the next row.
-		bool vertical_span_crosses(Grid const& grid, size_t row, size_t col) noexcept;
+		bool vertical_span_crosses(const Grid& grid, size_t row, size_t col) noexcept;
 		// Return true when the cell at this slot continues into the next column.
-		bool horizontal_span_crosses(Grid const& grid, size_t row, size_t col) noexcept;
+		bool horizontal_span_crosses(const Grid& grid, size_t row, size_t col) noexcept;
 		// Return true when a horizontal separator under `row` should be emitted.
-		bool separator_drawn(Grid const& grid, Settings const& settings, size_t row);
+		bool separator_drawn(const Grid& grid, const Settings& settings, size_t row);
 
 		// Return true when a horizontal rule exists at this border row and column.
-		bool horizontal_rule_present(Grid const& grid, Settings const& settings, size_t border_row, size_t col);
+		bool horizontal_rule_present(const Grid& grid, const Settings& settings, size_t border_row, size_t col);
 		// Return true when a vertical rule exists at this border column and row.
-		bool vertical_rule_present(Grid const& grid, Settings const& settings, size_t border_col, size_t row);
+		bool vertical_rule_present(const Grid& grid, const Settings& settings, size_t border_col, size_t row);
 		// Return true when the border settings reserve a vertical slot at this column edge.
-		bool vertical_slot_present(Grid const& grid, Settings const& settings, size_t border_col);
+		bool vertical_slot_present(const Grid& grid, const Settings& settings, size_t border_col);
 		// Return 0, 1, or 2 for a missing, single, or double horizontal rule.
-		int horizontal_rule_weight(Grid const& grid, Settings const& settings, size_t border_row, size_t col);
+		int horizontal_rule_weight(const Grid& grid, const Settings& settings, size_t border_row, size_t col);
 		// Return 0, 1, or 2 for a missing, single, or double vertical rule.
-		int vertical_rule_weight(Grid const& grid, Settings const& settings, size_t border_col, size_t row);
+		int vertical_rule_weight(const Grid& grid, const Settings& settings, size_t border_col, size_t row);
 		// Score how well a candidate box glyph matches the requested arm weights.
 		int glyph_score(int want_left,
 			int want_right,
@@ -188,43 +210,43 @@ namespace tablo
 			int got_up,
 			int got_down) noexcept;
 		// Pick the CP437 junction glyph for the four arm weights.
-		char const* box_glyph(int left, int right, int up, int down) noexcept;
+		const char* box_glyph(int left, int right, int up, int down) noexcept;
 
 		// Return the widest display line of a cell, excluding padding.
-		size_t cell_content_width(Cell const& cell);
+		size_t cell_content_width(const Cell& cell);
 		// Return the drawn width of a cell, including spanned columns and skipped inner rules.
-		size_t spanned_width(Layout const& layout, Settings const& settings, Cell const& cell);
+		size_t spanned_width(const Layout& layout, const Settings& settings, const Cell& cell);
 		// Compute column widths from cell content and colspan.
-		void compute_col_widths(Grid const& grid, Settings const& settings, Layout& layout);
+		void compute_col_widths(const Grid& grid, const Settings& settings, Layout& layout);
 		// Return the visual line index of a cell slice inside a possibly rowspaned cell.
 		size_t visual_offset(
-			Grid const& grid, Layout const& layout, Settings const& settings, Cell const& cell, size_t row, size_t line);
+			const Grid& grid, const Layout& layout, const Settings& settings, const Cell& cell, size_t row, size_t line);
 		// Split cell text and compute each row height, expanding rowspan cells when needed.
-		void compute_row_heights(Grid const& grid, Settings const& settings, Layout& layout);
+		void compute_row_heights(const Grid& grid, const Settings& settings, Layout& layout);
 
 		// Append the junction glyph for one border intersection.
-		void append_junction(std::string& out, Grid const& grid, Settings const& settings, size_t border_row, size_t border_col);
+		void append_junction(std::string& out, const Grid& grid, const Settings& settings, size_t border_row, size_t border_col);
 		// Append the horizontal rule glyphs for one column.
 		void append_horizontal_rule(
-			std::string& out, Grid const& grid, Settings const& settings, Layout const& layout, size_t border_row, size_t col);
+			std::string& out, const Grid& grid, const Settings& settings, const Layout& layout, size_t border_row, size_t col);
 		// Append one visual line of a cell.
 		void append_cell_slice(std::string& out,
-			Grid const& grid,
-			Settings const& settings,
-			Layout const& layout,
+			const Grid& grid,
+			const Settings& settings,
+			const Layout& layout,
 			size_t row,
 			size_t col,
 			size_t line);
 		// Draw a top or bottom outer border line.
 		void draw_horizontal_border(
-			std::string& out, Grid const& grid, Settings const& settings, Layout const& layout, size_t border_row);
+			std::string& out, const Grid& grid, const Settings& settings, const Layout& layout, size_t border_row);
 		// Draw every visual line of one table row.
-		void draw_row_lines(std::string& out, Grid const& grid, Settings const& settings, Layout const& layout, size_t row);
+		void draw_row_lines(std::string& out, const Grid& grid, const Settings& settings, const Layout& layout, size_t row);
 		// Draw the separator under a row, or the continuation of a rowspan cell.
-		void draw_separator(std::string& out, Grid const& grid, Settings const& settings, Layout const& layout, size_t row);
+		void draw_separator(std::string& out, const Grid& grid, const Settings& settings, const Layout& layout, size_t row);
 
 		// Lay out the grid and return the finished table string.
-		std::string render(Grid const& grid, Settings const& settings);
+		std::string render(const Grid& grid, const Settings& settings);
 
 	} // namespace detail
 
@@ -233,7 +255,7 @@ namespace tablo
 	// -------------------------------------------------------------------------
 
 	// Construct a Tablo error with the given message.
-	inline Error::Error(std::string const& message) : std::runtime_error(message) {}
+	inline Error::Error(const std::string& message) : std::runtime_error(message) {}
 
 	// Create settings with default borders, direction, and empty data.
 	inline Settings::Settings() noexcept = default;
@@ -259,15 +281,15 @@ namespace tablo
 		return *this;
 	}
 
-	// Append 1D table data as one row.
-	inline Settings& Settings::add_data(Vector1D const& data)
+	// Append eager 1D table data as one row.
+	inline Settings& Settings::add_data(const Vector1D& data)
 	{
-		data_2d_.push_back(data);
+		data_2d_.emplace_back(data);
 		return *this;
 	}
 
 	// Append every row of 2D table data.
-	inline Settings& Settings::add_data(Vector2D const& data)
+	inline Settings& Settings::add_data(const Vector2D& data)
 	{
 		data_2d_.insert(data_2d_.end(), data.begin(), data.end());
 		return *this;
@@ -288,14 +310,16 @@ namespace tablo
 	// Render the stored data to a table string.
 	inline std::string Settings::to_string() const
 	{
+		detail::enable_utf8();
 		if (data_2d_.empty()) return {};
-		if (direction_ == EDirection::COLUMN && data_2d_.size() == 1)
-			return detail::render(detail::make_grid(data_2d_.front(), EDirection::COLUMN), *this);
-		return detail::render(detail::make_grid(data_2d_), *this);
+		const std::vector<VectorData> rows = detail::materialize(data_2d_);
+		if (direction_ == EDirection::COLUMN && rows.size() == 1)
+			return detail::render(detail::make_grid(rows.front(), EDirection::COLUMN), *this);
+		return detail::render(detail::make_grid(rows), *this);
 	}
 
 	// Return default settings that already hold the given 1D data.
-	inline Settings add_data(Vector1D const& data)
+	inline Settings add_data(const Vector1D& data)
 	{
 		Settings settings;
 		settings.add_data(data);
@@ -303,7 +327,7 @@ namespace tablo
 	}
 
 	// Return default settings that already hold the given 2D data.
-	inline Settings add_data(Vector2D const& data)
+	inline Settings add_data(const Vector2D& data)
 	{
 		Settings settings;
 		settings.add_data(data);
@@ -317,6 +341,14 @@ namespace tablo
 	namespace detail
 	{
 
+		// Set the Windows console output code page to UTF-8 so box-drawing glyphs display correctly.
+		inline void enable_utf8()
+		{
+#ifdef _WIN32
+			SetConsoleOutputCP(CP_UTF8);
+#endif
+		}
+
 		// Return true when `flags` contains `bit`.
 		inline bool has_flag(uint32_t flags, uint32_t bit) noexcept { return (flags & bit) != 0; }
 
@@ -324,7 +356,7 @@ namespace tablo
 		// Invalid or truncated sequences consume one byte and return that lead byte.
 		inline size_t decode_utf8(std::string_view text, size_t index, char32_t& codepoint)
 		{
-			auto const lead = static_cast<unsigned char>(text[index]);
+			const auto lead = static_cast<unsigned char>(text[index]);
 			if (lead < 0x80)
 			{
 				codepoint = lead;
@@ -362,7 +394,7 @@ namespace tablo
 
 			for (size_t i = 1; i < length; ++i)
 			{
-				auto const cont = static_cast<unsigned char>(text[index + i]);
+				const auto cont = static_cast<unsigned char>(text[index + i]);
 				if ((cont & 0xC0) != 0x80)
 				{
 					codepoint = lead;
@@ -404,7 +436,7 @@ namespace tablo
 			while (index < text.size())
 			{
 				char32_t codepoint = 0;
-				auto const size = decode_utf8(text, index, codepoint);
+				const auto size = decode_utf8(text, index, codepoint);
 				width += static_cast<size_t>(codepoint_width(codepoint));
 				index += size;
 			}
@@ -412,7 +444,7 @@ namespace tablo
 		}
 
 		// Split cell text on `\n` and drop `\r`.
-		inline std::vector<std::string> split_lines(std::string const& text)
+		inline std::vector<std::string> split_lines(const std::string& text)
 		{
 			std::vector<std::string> lines;
 			std::string current;
@@ -437,13 +469,63 @@ namespace tablo
 		{
 			std::string out(PADDING_X, ' ');
 			out.append(text);
-			auto const used = PADDING_X + display_width(text);
+			const auto used = PADDING_X + display_width(text);
 			if (used < width) out.append(width - used, ' ');
 			return out;
 		}
 
+		// Convert one cell value to display text.
+		inline std::string cell_text(const CellData& cell)
+		{
+			if (!cell.has_value()) return {};
+			return std::visit(
+				[](const auto& value) -> std::string
+				{
+					using T = std::decay_t<decltype(value)>;
+					if constexpr (std::is_same_v<T, bool>)
+					{
+						return value ? "true" : "false";
+					}
+					else if constexpr (std::is_same_v<T, const char*>)
+					{
+						return value == nullptr ? std::string{} : std::string(value);
+					}
+					else if constexpr (std::is_same_v<T, std::string>)
+					{
+						return value;
+					}
+					else if constexpr (std::is_same_v<T, std::string_view>)
+					{
+						return std::string(value);
+					}
+					else
+					{
+						std::ostringstream out;
+						out << value;
+						return out.str();
+					}
+				},
+				*cell);
+		}
+
+		// Evaluate a lazy row, or return the stored eager row.
+		inline VectorData materialize_row(const Vector1D& row)
+		{
+			if (std::holds_alternative<VectorData>(row)) return std::get<VectorData>(row);
+			return std::get<std::function<VectorData()>>(row)();
+		}
+
+		// Evaluate every stored row.
+		inline std::vector<VectorData> materialize(const Vector2D& data)
+		{
+			std::vector<VectorData> rows;
+			rows.reserve(data.size());
+			for (const Vector1D& row : data) rows.emplace_back(materialize_row(row));
+			return rows;
+		}
+
 		// Turn one data row into origin cells, treating `nullopt` as a colspan continuation.
-		inline void expand_row(Vector1D const& row, size_t row_index, Grid& grid)
+		inline void expand_row(const VectorData& row, size_t row_index, Grid& grid)
 		{
 			size_t col = 0;
 			for (size_t i = 0; i < row.size(); ++i)
@@ -451,7 +533,7 @@ namespace tablo
 				if (row[i].has_value())
 				{
 					Cell cell;
-					cell.text = *row[i];
+					cell.text = cell_text(row[i]);
 					cell.row = row_index;
 					cell.col = col;
 					grid.cells.push_back(std::move(cell));
@@ -468,7 +550,7 @@ namespace tablo
 		}
 
 		// Turn 1D column data into origin cells, treating `nullopt` as a rowspan continuation.
-		inline void expand_column(Vector1D const& data, Grid& grid)
+		inline void expand_column(const VectorData& data, Grid& grid)
 		{
 			grid.row_count = data.size();
 			grid.col_count = data.empty() ? 0 : 1;
@@ -477,7 +559,7 @@ namespace tablo
 				if (data[row].has_value())
 				{
 					Cell cell;
-					cell.text = *data[row];
+					cell.text = cell_text(data[row]);
 					cell.row = row;
 					cell.col = 0;
 					grid.cells.push_back(std::move(cell));
@@ -494,9 +576,9 @@ namespace tablo
 		inline void pad_jagged_rows(Grid& grid)
 		{
 			std::vector<size_t> row_width(grid.row_count, 0);
-			for (Cell const& cell : grid.cells)
+			for (const Cell& cell : grid.cells)
 			{
-				auto const end = cell.col + cell.col_span;
+				const auto end = cell.col + cell.col_span;
 				row_width[cell.row] = std::max(end, row_width[cell.row]);
 			}
 
@@ -519,7 +601,7 @@ namespace tablo
 			grid.origin.assign(grid.row_count, std::vector<size_t>(grid.col_count, static_cast<size_t>(-1)));
 			for (size_t i = 0; i < grid.cells.size(); ++i)
 			{
-				Cell const& cell = grid.cells[i];
+				const Cell& cell = grid.cells[i];
 				for (size_t r = 0; r < cell.row_span; ++r)
 				{
 					for (size_t c = 0; c < cell.col_span; ++c) grid.origin[cell.row + r][cell.col + c] = i;
@@ -528,7 +610,7 @@ namespace tablo
 		}
 
 		// Build a grid from 2D data.
-		inline Grid make_grid(Vector2D const& data)
+		inline Grid make_grid(const std::vector<VectorData>& data)
 		{
 			Grid grid;
 			grid.row_count = data.size();
@@ -540,7 +622,7 @@ namespace tablo
 		}
 
 		// Build a grid from 1D data using the selected direction.
-		inline Grid make_grid(Vector1D const& data, EDirection direction)
+		inline Grid make_grid(const VectorData& data, EDirection direction)
 		{
 			if (data.empty()) return {};
 			if (direction == EDirection::COLUMN)
@@ -560,32 +642,32 @@ namespace tablo
 		}
 
 		// Return true when the cell occupies the given row and column.
-		inline bool cell_covers(Cell const& cell, size_t row, size_t col) noexcept
+		inline bool cell_covers(const Cell& cell, size_t row, size_t col) noexcept
 		{
 			return row >= cell.row && row < cell.row + cell.row_span && col >= cell.col && col < cell.col + cell.col_span;
 		}
 
 		// Return the origin cell that owns the given grid slot.
-		inline Cell const& origin_cell(Grid const& grid, size_t row, size_t col) { return grid.cells[grid.origin[row][col]]; }
+		inline const Cell& origin_cell(const Grid& grid, size_t row, size_t col) { return grid.cells[grid.origin[row][col]]; }
 
 		// Return true when the cell at this slot continues into the next row.
-		inline bool vertical_span_crosses(Grid const& grid, size_t row, size_t col) noexcept
+		inline bool vertical_span_crosses(const Grid& grid, size_t row, size_t col) noexcept
 		{
 			if (row + 1 >= grid.row_count) return false;
-			Cell const& cell = origin_cell(grid, row, col);
+			const Cell& cell = origin_cell(grid, row, col);
 			return cell.row + cell.row_span > row + 1;
 		}
 
 		// Return true when the cell at this slot continues into the next column.
-		inline bool horizontal_span_crosses(Grid const& grid, size_t row, size_t col) noexcept
+		inline bool horizontal_span_crosses(const Grid& grid, size_t row, size_t col) noexcept
 		{
 			if (col + 1 >= grid.col_count) return false;
-			Cell const& cell = origin_cell(grid, row, col);
+			const Cell& cell = origin_cell(grid, row, col);
 			return cell.col + cell.col_span > col + 1;
 		}
 
 		// Return true when a horizontal separator under `row` should be emitted.
-		inline bool separator_drawn(Grid const& grid, Settings const& settings, size_t row)
+		inline bool separator_drawn(const Grid& grid, const Settings& settings, size_t row)
 		{
 			if (!has_flag(settings.table_border(), EBorderFlag::INSIDE_Y)) return false;
 			if (row + 1 >= grid.row_count) return false;
@@ -597,37 +679,37 @@ namespace tablo
 		}
 
 		// Return true when a horizontal rule exists at this border row and column.
-		inline bool horizontal_rule_present(Grid const& grid, Settings const& settings, size_t border_row, size_t col)
+		inline bool horizontal_rule_present(const Grid& grid, const Settings& settings, size_t border_row, size_t col)
 		{
-			uint32_t const flags = settings.table_border();
+			const uint32_t flags = settings.table_border();
 			if (border_row == 0 || border_row == grid.row_count) return has_flag(flags, EBorderFlag::OUTSIDE_Y);
 			if (!has_flag(flags, EBorderFlag::INSIDE_Y)) return false;
 			return !vertical_span_crosses(grid, border_row - 1, col);
 		}
 
 		// Return true when a vertical rule exists at this border column and row.
-		inline bool vertical_rule_present(Grid const& grid, Settings const& settings, size_t border_col, size_t row)
+		inline bool vertical_rule_present(const Grid& grid, const Settings& settings, size_t border_col, size_t row)
 		{
-			uint32_t const flags = settings.table_border();
+			const uint32_t flags = settings.table_border();
 			if (border_col == 0 || border_col == grid.col_count) return has_flag(flags, EBorderFlag::OUTSIDE_X);
 			if (!has_flag(flags, EBorderFlag::INSIDE_X)) return false;
 			return !horizontal_span_crosses(grid, row, border_col - 1);
 		}
 
 		// Return true when the border settings reserve a vertical slot at this column edge.
-		inline bool vertical_slot_present(Grid const& grid, Settings const& settings, size_t border_col)
+		inline bool vertical_slot_present(const Grid& grid, const Settings& settings, size_t border_col)
 		{
-			uint32_t const flags = settings.table_border();
+			const uint32_t flags = settings.table_border();
 			if (border_col == 0 || border_col == grid.col_count) return has_flag(flags, EBorderFlag::OUTSIDE_X);
 			return has_flag(flags, EBorderFlag::INSIDE_X);
 		}
 
 		// Return 0, 1, or 2 for a missing, single, or double horizontal rule.
-		inline int horizontal_rule_weight(Grid const& grid, Settings const& settings, size_t border_row, size_t col)
+		inline int horizontal_rule_weight(const Grid& grid, const Settings& settings, size_t border_row, size_t col)
 		{
 			if (!horizontal_rule_present(grid, settings, border_row, col)) return 0;
 
-			uint32_t const flags = settings.double_border();
+			const uint32_t flags = settings.double_border();
 			bool doubled = false;
 			if (grid.row_count > 1 && border_row == 1 && has_flag(flags, EDoubleBorderFlag::FIRST_ROW)) doubled = true;
 			if (grid.row_count > 1 && border_row + 1 == grid.row_count && has_flag(flags, EDoubleBorderFlag::LAST_ROW))
@@ -636,11 +718,11 @@ namespace tablo
 		}
 
 		// Return 0, 1, or 2 for a missing, single, or double vertical rule.
-		inline int vertical_rule_weight(Grid const& grid, Settings const& settings, size_t border_col, size_t row)
+		inline int vertical_rule_weight(const Grid& grid, const Settings& settings, size_t border_col, size_t row)
 		{
 			if (!vertical_rule_present(grid, settings, border_col, row)) return 0;
 
-			uint32_t const flags = settings.double_border();
+			const uint32_t flags = settings.double_border();
 			bool doubled = false;
 			if (grid.col_count > 1 && border_col == 1 && has_flag(flags, EDoubleBorderFlag::FIRST_COL)) doubled = true;
 			if (grid.col_count > 1 && border_col + 1 == grid.col_count && has_flag(flags, EDoubleBorderFlag::LAST_COL))
@@ -659,8 +741,8 @@ namespace tablo
 			int got_down) noexcept
 		{
 			int score = 0;
-			int const want[4] = {want_left, want_right, want_up, want_down};
-			int const got[4] = {got_left, got_right, got_up, got_down};
+			const int want[4] = {want_left, want_right, want_up, want_down};
+			const int got[4] = {got_left, got_right, got_up, got_down};
 			for (int i = 0; i < 4; ++i)
 			{
 				if (want[i] == got[i]) score += 4;
@@ -673,11 +755,11 @@ namespace tablo
 		}
 
 		// Pick the CP437 junction glyph for the four arm weights.
-		inline char const* box_glyph(int left, int right, int up, int down) noexcept
+		inline const char* box_glyph(int left, int right, int up, int down) noexcept
 		{
 			struct Glyph
 			{
-				char const* text;
+				const char* text;
 				int left;
 				int right;
 				int up;
@@ -735,16 +817,16 @@ namespace tablo
 
 			if (up != 0 && down != 0 && up != down)
 			{
-				int const vert = up > down ? up : down;
+				const int vert = up > down ? up : down;
 				up = vert;
 				down = vert;
 			}
 
-			char const* best = "┼";
+			const char* best = "┼";
 			int best_score = -1000;
-			for (Glyph const& glyph : GLYPHS)
+			for (const Glyph& glyph : GLYPHS)
 			{
-				int const score = glyph_score(left, right, up, down, glyph.left, glyph.right, glyph.up, glyph.down);
+				const int score = glyph_score(left, right, up, down, glyph.left, glyph.right, glyph.up, glyph.down);
 				if (score > best_score)
 				{
 					best_score = score;
@@ -755,19 +837,19 @@ namespace tablo
 		}
 
 		// Return the widest display line of a cell, excluding padding.
-		inline size_t cell_content_width(Cell const& cell)
+		inline size_t cell_content_width(const Cell& cell)
 		{
 			size_t width = 0;
-			for (std::string const& line : split_lines(cell.text))
+			for (const std::string& line : split_lines(cell.text))
 			{
-				auto const line_width = display_width(line);
+				const auto line_width = display_width(line);
 				width = std::max(line_width, width);
 			}
 			return width;
 		}
 
 		// Return the drawn width of a cell, including spanned columns and skipped inner rules.
-		inline size_t spanned_width(Layout const& layout, Settings const& settings, Cell const& cell)
+		inline size_t spanned_width(const Layout& layout, const Settings& settings, const Cell& cell)
 		{
 			size_t width = 0;
 			for (size_t i = 0; i < cell.col_span; ++i) width += layout.col_width[cell.col + i];
@@ -776,28 +858,28 @@ namespace tablo
 		}
 
 		// Compute column widths from cell content and colspan.
-		inline void compute_col_widths(Grid const& grid, Settings const& settings, Layout& layout)
+		inline void compute_col_widths(const Grid& grid, const Settings& settings, Layout& layout)
 		{
 			layout.col_width.assign(grid.col_count, PADDING_X * 2);
-			for (Cell const& cell : grid.cells)
+			for (const Cell& cell : grid.cells)
 			{
 				if (cell.col_span != 1) continue;
-				auto const needed = cell_content_width(cell) + (PADDING_X * 2);
+				const auto needed = cell_content_width(cell) + (PADDING_X * 2);
 				layout.col_width[cell.col] = std::max(needed, layout.col_width[cell.col]);
 			}
 
-			for (Cell const& cell : grid.cells)
+			for (const Cell& cell : grid.cells)
 			{
 				if (cell.col_span <= 1) continue;
-				auto const needed = cell_content_width(cell) + (PADDING_X * 2);
-				auto const available = spanned_width(layout, settings, cell);
+				const auto needed = cell_content_width(cell) + (PADDING_X * 2);
+				const auto available = spanned_width(layout, settings, cell);
 				if (needed > available) layout.col_width[cell.col + cell.col_span - 1] += needed - available;
 			}
 		}
 
 		// Return the visual line index of a cell slice inside a possibly rowspaned cell.
 		inline size_t visual_offset(
-			Grid const& grid, Layout const& layout, Settings const& settings, Cell const& cell, size_t row, size_t line)
+			const Grid& grid, const Layout& layout, const Settings& settings, const Cell& cell, size_t row, size_t line)
 		{
 			size_t offset = 0;
 			for (size_t r = cell.row; r < row; ++r)
@@ -809,7 +891,7 @@ namespace tablo
 		}
 
 		// Split cell text and compute each row height, expanding rowspan cells when needed.
-		inline void compute_row_heights(Grid const& grid, Settings const& settings, Layout& layout)
+		inline void compute_row_heights(const Grid& grid, const Settings& settings, Layout& layout)
 		{
 			layout.cell_lines.resize(grid.cells.size());
 			layout.row_height.assign(grid.row_count, 1);
@@ -823,7 +905,7 @@ namespace tablo
 
 			for (size_t i = 0; i < grid.cells.size(); ++i)
 			{
-				Cell const& cell = grid.cells[i];
+				const Cell& cell = grid.cells[i];
 				if (cell.row_span <= 1) continue;
 
 				size_t available = 0;
@@ -839,7 +921,7 @@ namespace tablo
 
 		// Append the junction glyph for one border intersection.
 		inline void append_junction(
-			std::string& out, Grid const& grid, Settings const& settings, size_t border_row, size_t border_col)
+			std::string& out, const Grid& grid, const Settings& settings, size_t border_row, size_t border_col)
 		{
 			int left = 0;
 			int right = 0;
@@ -862,41 +944,41 @@ namespace tablo
 
 		// Append the horizontal rule glyphs for one column.
 		inline void append_horizontal_rule(
-			std::string& out, Grid const& grid, Settings const& settings, Layout const& layout, size_t border_row, size_t col)
+			std::string& out, const Grid& grid, const Settings& settings, const Layout& layout, size_t border_row, size_t col)
 		{
-			int const weight = horizontal_rule_weight(grid, settings, border_row, col);
-			char const* glyph = weight == 2 ? "═" : "─";
+			const int weight = horizontal_rule_weight(grid, settings, border_row, col);
+			const char* glyph = weight == 2 ? "═" : "─";
 			if (weight == 0) glyph = " ";
 			for (size_t i = 0; i < layout.col_width[col]; ++i) out += glyph;
 		}
 
 		// Append one visual line of a cell.
 		inline void append_cell_slice(std::string& out,
-			Grid const& grid,
-			Settings const& settings,
-			Layout const& layout,
+			const Grid& grid,
+			const Settings& settings,
+			const Layout& layout,
 			size_t row,
 			size_t col,
 			size_t line)
 		{
-			Cell const& cell = origin_cell(grid, row, col);
-			auto const index = grid.origin[row][col];
-			auto const offset = visual_offset(grid, layout, settings, cell, row, line);
-			std::string const empty;
-			std::string const& txt = offset < layout.cell_lines[index].size() ? layout.cell_lines[index][offset] : empty;
+			const Cell& cell = origin_cell(grid, row, col);
+			const auto index = grid.origin[row][col];
+			const auto offset = visual_offset(grid, layout, settings, cell, row, line);
+			const std::string empty;
+			const std::string& txt = offset < layout.cell_lines[index].size() ? layout.cell_lines[index][offset] : empty;
 			out += pad_line(txt, spanned_width(layout, settings, cell));
 		}
 
 		// Draw a top or bottom outer border line.
 		inline void draw_horizontal_border(
-			std::string& out, Grid const& grid, Settings const& settings, Layout const& layout, size_t border_row)
+			std::string& out, const Grid& grid, const Settings& settings, const Layout& layout, size_t border_row)
 		{
 			bool any_rule = false;
 			for (size_t col = 0; col < grid.col_count; ++col)
 			{
 				if (horizontal_rule_present(grid, settings, border_row, col)) any_rule = true;
 			}
-			bool const outside_x = has_flag(settings.table_border(), EBorderFlag::OUTSIDE_X);
+			const bool outside_x = has_flag(settings.table_border(), EBorderFlag::OUTSIDE_X);
 			if (!any_rule && !outside_x) return;
 
 			for (size_t col = 0; col <= grid.col_count; ++col)
@@ -908,13 +990,13 @@ namespace tablo
 		}
 
 		// Draw every visual line of one table row.
-		inline void draw_row_lines(std::string& out, Grid const& grid, Settings const& settings, Layout const& layout, size_t row)
+		inline void draw_row_lines(std::string& out, const Grid& grid, const Settings& settings, const Layout& layout, size_t row)
 		{
 			for (size_t line = 0; line < layout.row_height[row]; ++line)
 			{
 				for (size_t col = 0; col <= grid.col_count; ++col)
 				{
-					int const weight = (row < grid.row_count) ? vertical_rule_weight(grid, settings, col, row) : 0;
+					const int weight = (row < grid.row_count) ? vertical_rule_weight(grid, settings, col, row) : 0;
 					if (col == 0 || col == grid.col_count)
 					{
 						if (weight != 0) out += box_glyph(0, 0, weight, weight);
@@ -926,7 +1008,7 @@ namespace tablo
 
 					if (col < grid.col_count)
 					{
-						Cell const& cell = origin_cell(grid, row, col);
+						const Cell& cell = origin_cell(grid, row, col);
 						if (cell.col != col) continue;
 						append_cell_slice(out, grid, settings, layout, row, col, line);
 					}
@@ -936,11 +1018,11 @@ namespace tablo
 		}
 
 		// Draw the separator under a row, or the continuation of a rowspan cell.
-		inline void draw_separator(std::string& out, Grid const& grid, Settings const& settings, Layout const& layout, size_t row)
+		inline void draw_separator(std::string& out, const Grid& grid, const Settings& settings, const Layout& layout, size_t row)
 		{
 			if (!separator_drawn(grid, settings, row)) return;
 
-			size_t const border_row = row + 1;
+			const size_t border_row = row + 1;
 			for (size_t col = 0; col <= grid.col_count; ++col)
 			{
 				append_junction(out, grid, settings, border_row, col);
@@ -948,9 +1030,9 @@ namespace tablo
 
 				if (vertical_span_crosses(grid, row, col))
 				{
-					Cell const& cell = origin_cell(grid, row, col);
+					const Cell& cell = origin_cell(grid, row, col);
 					if (cell.col != col) continue;
-					auto const line = layout.row_height[row];
+					const auto line = layout.row_height[row];
 					append_cell_slice(out, grid, settings, layout, row, col, line);
 				}
 				else
@@ -962,7 +1044,7 @@ namespace tablo
 		}
 
 		// Lay out the grid and return the finished table string.
-		inline std::string render(Grid const& grid, Settings const& settings)
+		inline std::string render(const Grid& grid, const Settings& settings)
 		{
 			if (grid.row_count == 0 || grid.col_count == 0) return {};
 
