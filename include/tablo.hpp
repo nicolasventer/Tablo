@@ -24,34 +24,37 @@
 namespace tablo
 {
 
-	namespace EBorderFlag
+	enum class EBorderFlag : uint8_t
 	{
-		enum Type : uint8_t
-		{
-			NONE = 0,
-			INSIDE_X = 1U << 0,
-			INSIDE_Y = 1U << 1,
-			OUTSIDE_X = 1U << 2,
-			OUTSIDE_Y = 1U << 3,
-			X = INSIDE_X | OUTSIDE_X,
-			Y = INSIDE_Y | OUTSIDE_Y,
-			INSIDE = INSIDE_X | INSIDE_Y,
-			OUTSIDE = OUTSIDE_X | OUTSIDE_Y,
-			ALL = INSIDE | OUTSIDE
-		};
-	} // namespace EBorderFlag
+		NONE = 0,
+		INSIDE_X = 1U << 0,
+		INSIDE_Y = 1U << 1,
+		LEFT_X = 1U << 2,
+		RIGHT_X = 1U << 3,
+		TOP_Y = 1U << 4,
+		BOTTOM_Y = 1U << 5,
+		OUTSIDE_X = LEFT_X | RIGHT_X,
+		OUTSIDE_Y = TOP_Y | BOTTOM_Y,
+		X = INSIDE_X | OUTSIDE_X,
+		Y = INSIDE_Y | OUTSIDE_Y,
+		INSIDE = INSIDE_X | INSIDE_Y,
+		OUTSIDE = OUTSIDE_X | OUTSIDE_Y,
+		ALL = INSIDE | OUTSIDE
+	};
 
-	namespace EDoubleBorderFlag
+	enum class EDoubleBorderFlag : uint8_t
 	{
-		enum Type : uint8_t
-		{
-			NONE = 0,
-			FIRST_ROW = 1U << 0,
-			FIRST_COL = 1U << 1,
-			LAST_ROW = 1U << 2,
-			LAST_COL = 1U << 3
-		};
-	} // namespace EDoubleBorderFlag
+		NONE = 0,
+		FIRST_ROW = 1U << 0,
+		FIRST_COL = 1U << 1,
+		LAST_ROW = 1U << 2,
+		LAST_COL = 1U << 3
+	};
+
+	// Combine two border-rule flags.
+	constexpr EBorderFlag operator|(EBorderFlag lhs, EBorderFlag rhs) noexcept;
+	// Combine two double-border flags.
+	constexpr EDoubleBorderFlag operator|(EDoubleBorderFlag lhs, EDoubleBorderFlag rhs) noexcept;
 
 	enum class EDirection : uint8_t
 	{
@@ -79,9 +82,9 @@ namespace tablo
 		Settings() noexcept;
 
 		// Set which table rules are drawn.
-		Settings& table_border(uint8_t value);
+		Settings& table_border(EBorderFlag value);
 		// Set which inner edges use double-line glyphs.
-		Settings& double_border(uint8_t value);
+		Settings& double_border(EDoubleBorderFlag value);
 		// Set whether 1D data is laid out as a row or a column.
 		Settings& direction(EDirection value);
 		// Append eager 1D table data as one row.
@@ -90,9 +93,9 @@ namespace tablo
 		Settings& add_data(const Vector2D& data);
 
 		// Return the current border-rule flags.
-		[[nodiscard]] uint8_t table_border() const noexcept;
+		[[nodiscard]] EBorderFlag table_border() const noexcept;
 		// Return the current double-border flags.
-		[[nodiscard]] uint8_t double_border() const noexcept;
+		[[nodiscard]] EDoubleBorderFlag double_border() const noexcept;
 		// Return the current 1D layout direction.
 		[[nodiscard]] EDirection direction() const noexcept;
 
@@ -103,8 +106,8 @@ namespace tablo
 		[[nodiscard]] std::string to_string() const;
 
 	private:
-		uint8_t table_border_ = EBorderFlag::ALL;
-		uint8_t double_border_ = EDoubleBorderFlag::NONE;
+		EBorderFlag table_border_ = EBorderFlag::ALL;
+		EDoubleBorderFlag double_border_ = EDoubleBorderFlag::NONE;
 		EDirection direction_ = EDirection::ROW;
 		Vector2D data_2d_;
 	};
@@ -146,7 +149,7 @@ namespace tablo
 		// Set the Windows console output code page to UTF-8 so box-drawing glyphs display correctly.
 		void enable_utf8();
 		// Return true when `flags` contains `bit`.
-		bool has_flag(uint32_t flags, uint32_t bit) noexcept;
+		template <typename T> bool has_flag(T flags, T bit) noexcept;
 		// Decode one UTF-8 code point starting at `index`. Writes the code point and returns the number of bytes consumed.
 		// Invalid or truncated sequences consume one byte and return that lead byte.
 		size_t decode_utf8(std::string_view text, size_t index, char32_t& codepoint);
@@ -257,18 +260,34 @@ namespace tablo
 	// Construct a Tablo error with the given message.
 	inline Error::Error(const std::string& message) : std::runtime_error(message) {}
 
+	// Combine two border-rule flags.
+	constexpr EBorderFlag operator|(EBorderFlag lhs, EBorderFlag rhs) noexcept
+	{
+		// Combined flag values are valid even when they are not named enumerators.
+		return static_cast<EBorderFlag>( // NOLINT(clang-analyzer-optin.core.EnumCastOutOfRange)
+			static_cast<uint8_t>(lhs) | static_cast<uint8_t>(rhs));
+	}
+
+	// Combine two double-border flags.
+	constexpr EDoubleBorderFlag operator|(EDoubleBorderFlag lhs, EDoubleBorderFlag rhs) noexcept
+	{
+		// Combined flag values are valid even when they are not named enumerators.
+		return static_cast<EDoubleBorderFlag>( // NOLINT(clang-analyzer-optin.core.EnumCastOutOfRange)
+			static_cast<uint8_t>(lhs) | static_cast<uint8_t>(rhs));
+	}
+
 	// Create settings with default borders, direction, and empty data.
 	inline Settings::Settings() noexcept = default;
 
 	// Set which table rules are drawn.
-	inline Settings& Settings::table_border(uint8_t value)
+	inline Settings& Settings::table_border(EBorderFlag value)
 	{
 		table_border_ = value;
 		return *this;
 	}
 
 	// Set which inner edges use double-line glyphs.
-	inline Settings& Settings::double_border(uint8_t value)
+	inline Settings& Settings::double_border(EDoubleBorderFlag value)
 	{
 		double_border_ = value;
 		return *this;
@@ -296,10 +315,10 @@ namespace tablo
 	}
 
 	// Return the current border-rule flags.
-	inline uint8_t Settings::table_border() const noexcept { return table_border_; }
+	inline EBorderFlag Settings::table_border() const noexcept { return table_border_; }
 
 	// Return the current double-border flags.
-	inline uint8_t Settings::double_border() const noexcept { return double_border_; }
+	inline EDoubleBorderFlag Settings::double_border() const noexcept { return double_border_; }
 
 	// Return the current 1D layout direction.
 	inline EDirection Settings::direction() const noexcept { return direction_; }
@@ -350,7 +369,10 @@ namespace tablo
 		}
 
 		// Return true when `flags` contains `bit`.
-		inline bool has_flag(uint32_t flags, uint32_t bit) noexcept { return (flags & bit) != 0; }
+		template <typename T> inline bool has_flag(T flags, T bit) noexcept
+		{
+			return (static_cast<std::underlying_type_t<T>>(flags) & static_cast<std::underlying_type_t<T>>(bit)) != 0;
+		}
 
 		// Decode one UTF-8 code point starting at `index`. Writes the code point and returns the number of bytes consumed.
 		// Invalid or truncated sequences consume one byte and return that lead byte.
@@ -681,8 +703,9 @@ namespace tablo
 		// Return true when a horizontal rule exists at this border row and column.
 		inline bool horizontal_rule_present(const Grid& grid, const Settings& settings, size_t border_row, size_t col)
 		{
-			const uint32_t flags = settings.table_border();
-			if (border_row == 0 || border_row == grid.row_count) return has_flag(flags, EBorderFlag::OUTSIDE_Y);
+			const EBorderFlag flags = settings.table_border();
+			if (border_row == 0) return has_flag(flags, EBorderFlag::TOP_Y);
+			if (border_row == grid.row_count) return has_flag(flags, EBorderFlag::BOTTOM_Y);
 			if (!has_flag(flags, EBorderFlag::INSIDE_Y)) return false;
 			return !vertical_span_crosses(grid, border_row - 1, col);
 		}
@@ -690,8 +713,9 @@ namespace tablo
 		// Return true when a vertical rule exists at this border column and row.
 		inline bool vertical_rule_present(const Grid& grid, const Settings& settings, size_t border_col, size_t row)
 		{
-			const uint32_t flags = settings.table_border();
-			if (border_col == 0 || border_col == grid.col_count) return has_flag(flags, EBorderFlag::OUTSIDE_X);
+			const EBorderFlag flags = settings.table_border();
+			if (border_col == 0) return has_flag(flags, EBorderFlag::LEFT_X);
+			if (border_col == grid.col_count) return has_flag(flags, EBorderFlag::RIGHT_X);
 			if (!has_flag(flags, EBorderFlag::INSIDE_X)) return false;
 			return !horizontal_span_crosses(grid, row, border_col - 1);
 		}
@@ -699,8 +723,9 @@ namespace tablo
 		// Return true when the border settings reserve a vertical slot at this column edge.
 		inline bool vertical_slot_present(const Grid& grid, const Settings& settings, size_t border_col)
 		{
-			const uint32_t flags = settings.table_border();
-			if (border_col == 0 || border_col == grid.col_count) return has_flag(flags, EBorderFlag::OUTSIDE_X);
+			const EBorderFlag flags = settings.table_border();
+			if (border_col == 0) return has_flag(flags, EBorderFlag::LEFT_X);
+			if (border_col == grid.col_count) return has_flag(flags, EBorderFlag::RIGHT_X);
 			return has_flag(flags, EBorderFlag::INSIDE_X);
 		}
 
@@ -709,7 +734,7 @@ namespace tablo
 		{
 			if (!horizontal_rule_present(grid, settings, border_row, col)) return 0;
 
-			const uint32_t flags = settings.double_border();
+			const EDoubleBorderFlag flags = settings.double_border();
 			bool doubled = false;
 			if (grid.row_count > 1 && border_row == 1 && has_flag(flags, EDoubleBorderFlag::FIRST_ROW)) doubled = true;
 			if (grid.row_count > 1 && border_row + 1 == grid.row_count && has_flag(flags, EDoubleBorderFlag::LAST_ROW))
@@ -722,7 +747,7 @@ namespace tablo
 		{
 			if (!vertical_rule_present(grid, settings, border_col, row)) return 0;
 
-			const uint32_t flags = settings.double_border();
+			const EDoubleBorderFlag flags = settings.double_border();
 			bool doubled = false;
 			if (grid.col_count > 1 && border_col == 1 && has_flag(flags, EDoubleBorderFlag::FIRST_COL)) doubled = true;
 			if (grid.col_count > 1 && border_col + 1 == grid.col_count && has_flag(flags, EDoubleBorderFlag::LAST_COL))
@@ -978,8 +1003,10 @@ namespace tablo
 			{
 				if (horizontal_rule_present(grid, settings, border_row, col)) any_rule = true;
 			}
-			const bool outside_x = has_flag(settings.table_border(), EBorderFlag::OUTSIDE_X);
-			if (!any_rule && !outside_x) return;
+			const EBorderFlag flags = settings.table_border();
+			const bool left_x = has_flag(flags, EBorderFlag::LEFT_X);
+			const bool right_x = has_flag(flags, EBorderFlag::RIGHT_X);
+			if (!any_rule && !left_x && !right_x) return;
 
 			for (size_t col = 0; col <= grid.col_count; ++col)
 			{
@@ -1053,7 +1080,7 @@ namespace tablo
 			compute_row_heights(grid, settings, layout);
 
 			std::string out;
-			if (has_flag(settings.table_border(), EBorderFlag::OUTSIDE_Y)) draw_horizontal_border(out, grid, settings, layout, 0);
+			if (has_flag(settings.table_border(), EBorderFlag::TOP_Y)) draw_horizontal_border(out, grid, settings, layout, 0);
 
 			for (size_t row = 0; row < grid.row_count; ++row)
 			{
@@ -1061,7 +1088,7 @@ namespace tablo
 				if (row + 1 < grid.row_count) draw_separator(out, grid, settings, layout, row);
 			}
 
-			if (has_flag(settings.table_border(), EBorderFlag::OUTSIDE_Y))
+			if (has_flag(settings.table_border(), EBorderFlag::BOTTOM_Y))
 				draw_horizontal_border(out, grid, settings, layout, grid.row_count);
 
 			return out;

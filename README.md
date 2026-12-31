@@ -115,34 +115,35 @@ Include the library with:
 ```cpp
 namespace tablo
 {
-	namespace EBorderFlag
+	enum class EBorderFlag : uint8_t
 	{
-		enum Type : uint8_t
-		{
-			NONE = 0,
-			INSIDE_X = 1U << 0,
-			INSIDE_Y = 1U << 1,
-			OUTSIDE_X = 1U << 2,
-			OUTSIDE_Y = 1U << 3,
-			X = INSIDE_X | OUTSIDE_X,
-			Y = INSIDE_Y | OUTSIDE_Y,
-			INSIDE = INSIDE_X | INSIDE_Y,
-			OUTSIDE = OUTSIDE_X | OUTSIDE_Y,
-			ALL = INSIDE | OUTSIDE
-		};
-	} // namespace EBorderFlag
+		NONE = 0,
+		INSIDE_X = 1U << 0,
+		INSIDE_Y = 1U << 1,
+		LEFT_X = 1U << 2,
+		RIGHT_X = 1U << 3,
+		TOP_Y = 1U << 4,
+		BOTTOM_Y = 1U << 5,
+		OUTSIDE_X = LEFT_X | RIGHT_X,
+		OUTSIDE_Y = TOP_Y | BOTTOM_Y,
+		X = INSIDE_X | OUTSIDE_X,
+		Y = INSIDE_Y | OUTSIDE_Y,
+		INSIDE = INSIDE_X | INSIDE_Y,
+		OUTSIDE = OUTSIDE_X | OUTSIDE_Y,
+		ALL = INSIDE | OUTSIDE
+	};
 
-	namespace EDoubleBorderFlag
+	enum class EDoubleBorderFlag : uint8_t
 	{
-		enum Type : uint8_t
-		{
-			NONE = 0,
-			FIRST_ROW = 1U << 0, // bottom of the first row
-			FIRST_COL = 1U << 1, // right of the first column
-			LAST_ROW = 1U << 2,  // top of the last row
-			LAST_COL = 1U << 3   // left of the last column
-		};
-	} // namespace EDoubleBorderFlag
+		NONE = 0,
+		FIRST_ROW = 1U << 0, // bottom of the first row
+		FIRST_COL = 1U << 1, // right of the first column
+		LAST_ROW = 1U << 2,  // top of the last row
+		LAST_COL = 1U << 3   // left of the last column
+	};
+
+	constexpr EBorderFlag operator|(EBorderFlag lhs, EBorderFlag rhs) noexcept;
+	constexpr EDoubleBorderFlag operator|(EDoubleBorderFlag lhs, EDoubleBorderFlag rhs) noexcept;
 
 	enum class EDirection : uint8_t
 	{
@@ -171,9 +172,9 @@ namespace tablo
 		Settings() noexcept;
 
 		// Set which table rules are drawn.
-		Settings& table_border(uint8_t value);
+		Settings& table_border(EBorderFlag value);
 		// Set which inner edges use double-line glyphs.
-		Settings& double_border(uint8_t value);
+		Settings& double_border(EDoubleBorderFlag value);
 		// Set whether 1D data is laid out as a row or a column.
 		Settings& direction(EDirection value);
 		// Append eager 1D table data as one row.
@@ -186,9 +187,9 @@ namespace tablo
 		Settings& add_data(const Vector2D& data);
 
 		// Return the current border-rule flags.
-		[[nodiscard]] uint8_t table_border() const noexcept;
+		[[nodiscard]] EBorderFlag table_border() const noexcept;
 		// Return the current double-border flags.
-		[[nodiscard]] uint8_t double_border() const noexcept;
+		[[nodiscard]] EDoubleBorderFlag double_border() const noexcept;
 		// Return the current 1D layout direction.
 		[[nodiscard]] EDirection direction() const noexcept;
 

@@ -75,6 +75,30 @@ TEST_CASE("border flags can hide rules")
 		  == " aa  b \n"
 			 "───────\n"
 			 " c   d \n");
+
+	CHECK(tablo::Settings{}.table_border(tablo::EBorderFlag::INSIDE_X | tablo::EBorderFlag::OUTSIDE).add_data(simple).to_string()
+		  == "┌────┬───┐\n"
+			 "│ aa │ b │\n"
+			 "│ c  │ d │\n"
+			 "└────┴───┘\n");
+
+	CHECK(tablo::Settings{}.table_border(tablo::EBorderFlag::LEFT_X).add_data(simple).to_string()
+		  == "│ aa  b \n"
+			 "│ c   d \n");
+
+	CHECK(tablo::Settings{}.table_border(tablo::EBorderFlag::RIGHT_X).add_data(simple).to_string()
+		  == " aa  b │\n"
+			 " c   d │\n");
+
+	CHECK(tablo::Settings{}.table_border(tablo::EBorderFlag::TOP_Y).add_data(simple).to_string()
+		  == "───────\n"
+			 " aa  b \n"
+			 " c   d \n");
+
+	CHECK(tablo::Settings{}.table_border(tablo::EBorderFlag::BOTTOM_Y).add_data(simple).to_string()
+		  == " aa  b \n"
+			 " c   d \n"
+			 "───────\n");
 }
 
 TEST_CASE("1D data follows direction")

@@ -58,14 +58,10 @@ CheckOptions:
     value: CamelCase
   - key: readability-identifier-naming.EnumPrefix
     value: E
-  - key: readability-identifier-naming.EnumIgnoredRegexp
-    value: "^Type$"
   - key: readability-identifier-naming.EnumConstantCase
     value: UPPER_CASE
   - key: readability-identifier-naming.NamespaceCase
     value: lower_case
-  - key: readability-identifier-naming.NamespaceIgnoredRegexp
-    value: "^(EBorderFlag|EDoubleBorderFlag)$"
   - key: readability-identifier-naming.TypeAliasCase
     value: CamelCase
   - key: readability-identifier-naming.ClassCase
