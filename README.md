@@ -280,6 +280,18 @@ namespace tablo
 	// Return the visible stdout terminal size. Width and height are 0 when stdout is not a terminal or the query fails.
 	[[nodiscard]] TerminalSize get_terminal_size();
 
+	namespace utils
+	{
+		// Join each element of `values` with `sep`. Default separator is ", ".
+		template <typename Container>
+		[[nodiscard]] std::string join(const Container& values, const char* sep = ", ");
+
+		// Join each pair as `first`, `pair_sep`, `second`, then join those items with `sep`.
+		// Defaults: pair_sep ": ", sep ", ".
+		template <typename Container>
+		[[nodiscard]] std::string join(const Container& values, const char* pair_sep = ": ", const char* sep = ", ");
+	}
+
 	// Pipe tag. `| render()` calls Settings::to_string().
 	struct RenderTag
 	{
@@ -331,6 +343,8 @@ Setters return `Settings&` for chaining. Pipe `|` mutates a named `Settings` and
 Combine flag values with `|`. `add_*` ORs flags onto the current value; `set_*` replaces it. `|` with a flag calls the matching `add_*` method, so default borders stay `EBorderFlag::ALL` unless `set_table_border` replaces them.
 
 Special cells keep a double-line inner edge and are highlighted with ANSI escapes from `get_special_cells_highlight` (default `BOLD`).
+
+`tablo::utils::join` concatenates container elements into one string. The first overload joins values with `", "` by default. The pair overload joins each `first`/`second` with `": "`, then joins those items with `", "`. Callers use `tablo::utils::join`.
 
 ### Basic table (fluent)
 

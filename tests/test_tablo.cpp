@@ -1,10 +1,14 @@
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <limits>
+#include <map>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -1164,4 +1168,45 @@ TEST_CASE("a table wider than a known terminal is clipped")
 								  .to_string();
 	CHECK(plain.find("...") != std::string::npos);
 	CHECK(first_line_width(plain) <= terminal.width);
+}
+
+TEST_CASE("join concatenates container elements")
+{
+	const std::vector<int> empty;
+	CHECK(tablo::utils::join(empty) == "");
+
+	const std::vector<int> numbers = {1, 2, 3};
+	CHECK(tablo::utils::join(numbers) == "1, 2, 3");
+	CHECK(tablo::utils::join(numbers, " | ") == "1 | 2 | 3");
+	CHECK(tablo::utils::join(numbers, nullptr) == "123");
+
+	const std::array<std::string, 2> words = {"a", "b"};
+	CHECK(tablo::utils::join(words) == "a, b");
+	CHECK(tablo::utils::join(words, "") == "ab");
+
+	const std::set<int> ordered = {3, 1, 2};
+	CHECK(tablo::utils::join(ordered) == "1, 2, 3");
+
+	const std::array<bool, 2> flags = {true, false};
+	CHECK(tablo::utils::join(flags) == "true, false");
+
+	const std::vector<const char*> names = {"alpha", nullptr, "bravo"};
+	CHECK(tablo::utils::join(names) == "alpha, , bravo");
+}
+
+TEST_CASE("join concatenates pair containers")
+{
+	const std::vector<std::pair<std::string, int>> empty;
+	CHECK(tablo::utils::join(empty) == "");
+
+	const std::vector<std::pair<std::string, int>> pairs = {{"a", 1}, {"b", 2}};
+	CHECK(tablo::utils::join(pairs) == "a: 1, b: 2");
+	CHECK(tablo::utils::join(pairs, " = ") == "a = 1, b = 2");
+	CHECK(tablo::utils::join(pairs, " = ", "; ") == "a = 1; b = 2");
+	CHECK(tablo::utils::join(pairs, nullptr, nullptr) == "a1b2");
+
+	const std::map<std::string, int> values = {{"b", 2}, {"a", 1}};
+	CHECK(tablo::utils::join(values) == "a: 1, b: 2");
+	CHECK(tablo::utils::join(values, ", ") == "a, 1, b, 2");
+	CHECK(tablo::utils::join(values, " = ", "; ") == "a = 1; b = 2");
 }

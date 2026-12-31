@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <iterator>
 #include <map>
 #include <optional>
 #include <sstream>
@@ -214,6 +215,81 @@ namespace tablo
 
 	// Return the visible stdout terminal size. Width and height are 0 when stdout is not a terminal or the query fails.
 	[[nodiscard]] TerminalSize get_terminal_size();
+
+	namespace utils
+	{
+		namespace detail
+		{
+
+			// Return true when `T` can be copied as string text.
+			template <typename T>
+			concept Stringable = std::is_convertible_v<std::remove_cvref_t<T>, std::string_view>;
+
+			// Return true when `T` has `first` and `second`.
+			template <typename T>
+			concept Pairable = requires(const T& value) {
+				value.first;
+				value.second;
+			};
+
+			// Iterable container of non-pair elements. String-like types are excluded.
+			template <typename Container>
+			concept Joinable = !Stringable<Container> && requires(Container& values) {
+				std::begin(values);
+				std::end(values);
+				requires !Pairable<std::remove_cvref_t<decltype(*std::begin(values))>>;
+			};
+
+			// Iterable container of pair-like elements. String-like types are excluded.
+			template <typename Container>
+			concept PairJoinable = !Stringable<Container> && requires(Container& values) {
+				std::begin(values);
+				std::end(values);
+				requires Pairable<std::remove_cvref_t<decltype(*std::begin(values))>>;
+			};
+
+			// Convert a separator pointer to text. `nullptr` becomes an empty string.
+			inline std::string separator_text(const char* sep) { return sep == nullptr ? std::string{} : std::string(sep); }
+
+			// Convert one join element to text.
+			template <typename T> std::string join_text(const T& value)
+			{
+				using Value = std::remove_cvref_t<T>;
+				if constexpr (std::is_same_v<Value, bool>)
+				{
+					return value ? "true" : "false";
+				}
+				else if constexpr (std::is_same_v<Value, const char*> || std::is_same_v<Value, char*>)
+				{
+					return value == nullptr ? std::string{} : std::string(value);
+				}
+				else if constexpr (std::is_same_v<Value, std::string>)
+				{
+					return value;
+				}
+				else if constexpr (std::is_convertible_v<Value, std::string_view>)
+				{
+					return std::string(std::string_view(value));
+				}
+				else
+				{
+					std::ostringstream out;
+					out << value;
+					return out.str();
+				}
+			}
+
+		} // namespace detail
+
+		// Join each element of `values` with `sep`. Default separator is ", ".
+		template <detail::Joinable Container> [[nodiscard]] std::string join(const Container& values, const char* sep = ", ");
+
+		// Join each pair as `first`, `pair_sep`, `second`, then join those items with `sep`.
+		// Defaults: pair_sep ": ", sep ", ".
+		template <detail::PairJoinable Container>
+		[[nodiscard]] std::string join(const Container& values, const char* pair_sep = ": ", const char* sep = ", ");
+
+	} // namespace utils
 
 	// Pipe tag. `| render()` calls Settings::to_string().
 	struct RenderTag
@@ -739,6 +815,46 @@ namespace tablo
 
 		return size;
 	}
+
+	namespace utils
+	{
+
+		// Join each element of `values` with `sep`. Default separator is ", ".
+		template <detail::Joinable Container> inline std::string join(const Container& values, const char* sep)
+		{
+			const std::string separator = detail::separator_text(sep);
+			std::string out;
+			bool first = true;
+			for (const auto& value : values)
+			{
+				if (!first) out += separator;
+				first = false;
+				out += detail::join_text(value);
+			}
+			return out;
+		}
+
+		// Join each pair as `first`, `pair_sep`, `second`, then join those items with `sep`.
+		// Defaults: pair_sep ": ", sep ", ".
+		template <detail::PairJoinable Container>
+		inline std::string join(const Container& values, const char* pair_sep, const char* sep)
+		{
+			const std::string pair_separator = detail::separator_text(pair_sep);
+			const std::string separator = detail::separator_text(sep);
+			std::string out;
+			bool first = true;
+			for (const auto& value : values)
+			{
+				if (!first) out += separator;
+				first = false;
+				out += detail::join_text(value.first);
+				out += pair_separator;
+				out += detail::join_text(value.second);
+			}
+			return out;
+		}
+
+	} // namespace utils
 
 	// Return the pipe tag that renders a table string.
 	inline RenderTag render() { return {}; }
