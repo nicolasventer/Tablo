@@ -16,6 +16,7 @@ You fill `VectorData`, `Vector1D`, or `Vector2D`, configure a fluent `Settings` 
 - Special first or last rows or columns through `ESpecialCellsFlag`, with double-line inner edges and optional highlighting
 - Special-cell highlighting through `ESpecialCellHighlight` (`NONE`, `BOLD`, or `UNDERLINE`; default `BOLD`)
 - 1D layout as a row or a column through `EDirection`
+- Pipe syntax with `|` to append data, add flags, set exclusive options, clone, and render
 
 ## Examples
 
@@ -84,6 +85,19 @@ std::cout << tablo::add_data(values).to_string();
 std::cout << tablo::add_data(values).set_direction(tablo::EDirection::COLUMN).to_string();
 ```
 
+Pipe syntax:
+
+```cpp
+int status = 1;
+tablo::Settings piped;
+std::cout << (piped
+	| tablo::VectorData{"status", "qty"}
+	| [&]() -> tablo::VectorData { return {"ok", status}; }
+	| tablo::VectorData{1, 5, 3}
+	| tablo::ESpecialCellsFlag::FIRST_ROW
+	| tablo::render());
+```
+
 ## Installation
 
 Copy [`include/tablo.hpp`](include/tablo.hpp) into your project and add its directory to the include path.
@@ -100,6 +114,8 @@ std::string table = settings.to_string();
 ```
 
 `add_data` inserts rows onto the settings object. The default `index` of `-1` appends. Pass `0` to insert at the front, or any index up to the current row count to insert before that row. `VectorData` is stored as one eager row. `Vector1D` stores one eager or lazy row. `Vector2D` inserts every row of the block at that index. Functions run in `to_string()`, so a later call can show updated captured values. An index below `-1` or past the current row count throws `tablo::Error`.
+
+`|` is the pipe form of the same operations on a named `Settings` object. `|` with a row or `Vector2D` always appends. Indexed insert stays on `add_data(data, index)`. `|` with `EBorderFlag` or `ESpecialCellsFlag` calls the matching `add_*` method. `|` with `ESpecialCellHighlight` or `EDirection` calls the matching `set_*` method. `| clone()` returns a copy. `| render()` returns the same string as `to_string()`.
 
 `const char*` and `std::string_view` cells are copied when the table is rendered. The pointed-to characters must stay valid until `to_string()`.
 
@@ -216,12 +232,40 @@ namespace tablo
 	Settings add_data(const Vector1D& data);
 	// Return default settings that already hold the given 2D data.
 	Settings add_data(const Vector2D& data);
+
+	// Pipe tag. `| render()` calls Settings::to_string().
+	struct render_tag {};
+	render_tag render();
+
+	// Pipe tag. `| clone()` calls Settings::clone().
+	struct clone_tag {};
+	clone_tag clone();
+
+	// Append one eager or lazy row through `|`.
+	Settings& operator|(Settings& settings, const Vector1D& data);
+	// Append every row of 2D table data through `|`.
+	Settings& operator|(Settings& settings, const Vector2D& data);
+
+	// Combine the given table rules with the current border-rule flags through `|`.
+	Settings& operator|(Settings& settings, EBorderFlag value);
+	// Combine the given flags with the current special-cell flags through `|`.
+	Settings& operator|(Settings& settings, ESpecialCellsFlag value);
+
+	// Set how special cells are highlighted through `|`.
+	Settings& operator|(Settings& settings, ESpecialCellHighlight value);
+	// Set whether 1D data is laid out as a row or a column through `|`.
+	Settings& operator|(Settings& settings, EDirection value);
+
+	// Return a copy of the settings through `| clone()`.
+	Settings operator|(const Settings& settings, clone_tag);
+	// Render the stored data to a table string through `| render()`.
+	std::string operator|(const Settings& settings, render_tag);
 }
 ```
 
-Setters return `Settings&` for chaining
+Setters return `Settings&` for chaining. Pipe `|` mutates a named `Settings` and returns `Settings&`, except `| clone()` which returns a new `Settings` and `| render()` which returns `std::string`.
 
-Combine flag values with `|`. `add_*` ORs flags onto the current value; `set_*` replaces it.
+Combine flag values with `|`. `add_*` ORs flags onto the current value; `set_*` replaces it. `|` with a flag calls the matching `add_*` method, so default borders stay `EBorderFlag::ALL` unless `set_table_border` replaces them.
 
 Special cells keep a double-line inner edge and are highlighted with ANSI escapes from `get_special_cell_highlight` (default `BOLD`).
 

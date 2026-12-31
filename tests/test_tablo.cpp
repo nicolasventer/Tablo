@@ -552,3 +552,131 @@ TEST_CASE("lazy 1D data follows column direction")
 			 "│ 3 │\n"
 			 "└───┘\n");
 }
+
+TEST_CASE("pipe appends rows and renders")
+{
+	tablo::VectorData first = {"aa", "b"};
+	tablo::VectorData second = {"c", "d"};
+	tablo::Vector2D block = {tablo::VectorData{"aa", "b"}, tablo::VectorData{"c", "d"}};
+
+	tablo::Settings piped;
+	CHECK((piped | first | second | tablo::render())
+		  == "┌────┬───┐\n"
+			 "│ aa │ b │\n"
+			 "├────┼───┤\n"
+			 "│ c  │ d │\n"
+			 "└────┴───┘\n");
+
+	tablo::Settings appended;
+	CHECK((appended | first | second | tablo::render()) == tablo::Settings{}.add_data(first).add_data(second).to_string());
+
+	tablo::Settings from_block;
+	CHECK((from_block | block | tablo::render()) == tablo::add_data(block).to_string());
+}
+
+TEST_CASE("pipe appends lazy rows")
+{
+	int status = 1;
+	tablo::Settings settings;
+	settings | tablo::VectorData{"status"} | [&]() -> tablo::VectorData { return {status}; };
+	settings | [&]() { return tablo::VectorData{status + 1}; };
+	CHECK((settings | tablo::render())
+		  == "┌────────┐\n"
+			 "│ status │\n"
+			 "├────────┤\n"
+			 "│ 1      │\n"
+			 "├────────┤\n"
+			 "│ 2      │\n"
+			 "└────────┘\n");
+
+	status = 4;
+	CHECK((settings | tablo::render())
+		  == "┌────────┐\n"
+			 "│ status │\n"
+			 "├────────┤\n"
+			 "│ 4      │\n"
+			 "├────────┤\n"
+			 "│ 5      │\n"
+			 "└────────┘\n");
+}
+
+TEST_CASE("pipe flags call add methods")
+{
+	tablo::Vector2D simple = {tablo::VectorData{"aa", "b"}, tablo::VectorData{"c", "d"}};
+	tablo::Vector2D ab12 = {tablo::VectorData{"A", "B"}, tablo::VectorData{"1", "2"}};
+
+	tablo::Settings borders;
+	borders | tablo::EBorderFlag::INSIDE_Y | tablo::EBorderFlag::BOTTOM_Y;
+	CHECK(borders.get_table_border()
+		  == tablo::Settings{}
+			  .add_table_border(tablo::EBorderFlag::INSIDE_Y)
+			  .add_table_border(tablo::EBorderFlag::BOTTOM_Y)
+			  .get_table_border());
+	CHECK(borders.get_table_border() == tablo::EBorderFlag::ALL);
+
+	tablo::Settings added;
+	added.set_table_border(tablo::EBorderFlag::NONE);
+	added | tablo::EBorderFlag::INSIDE_Y | tablo::EBorderFlag::BOTTOM_Y | simple;
+	CHECK(added.get_table_border() == (tablo::EBorderFlag::INSIDE_Y | tablo::EBorderFlag::BOTTOM_Y));
+	CHECK((added | tablo::render())
+		  == " aa  b \n"
+			 "───────\n"
+			 " c   d \n"
+			 "───────\n");
+
+	tablo::Settings special;
+	special | tablo::ESpecialCellsFlag::FIRST_ROW | tablo::ESpecialCellsFlag::FIRST_COL | ab12;
+	CHECK(special.get_special_cells()
+		  == tablo::Settings{}
+			  .add_special_cells(tablo::ESpecialCellsFlag::FIRST_ROW)
+			  .add_special_cells(tablo::ESpecialCellsFlag::FIRST_COL)
+			  .get_special_cells());
+	CHECK((special | tablo::render())
+		  == "┌───╥───┐\n"
+			 "│ \033[1mA\033[0m ║ \033[1mB\033[0m │\n"
+			 "╞═══╬═══╡\n"
+			 "│ \033[1m1\033[0m ║ 2 │\n"
+			 "└───╨───┘\n");
+}
+
+TEST_CASE("pipe exclusive settings call set methods")
+{
+	tablo::VectorData row = {"1", "2", "3"};
+	tablo::Vector2D ab12 = {tablo::VectorData{"A", "B"}, tablo::VectorData{"1", "2"}};
+
+	tablo::Settings highlight;
+	highlight | tablo::ESpecialCellsFlag::FIRST_ROW | tablo::ESpecialCellHighlight::UNDERLINE | ab12;
+	CHECK(highlight.get_special_cell_highlight() == tablo::ESpecialCellHighlight::UNDERLINE);
+	CHECK((highlight | tablo::render())
+		  == tablo::Settings{}
+			  .set_special_cells(tablo::ESpecialCellsFlag::FIRST_ROW)
+			  .set_special_cell_highlight(tablo::ESpecialCellHighlight::UNDERLINE)
+			  .add_data(ab12)
+			  .to_string());
+
+	tablo::Settings direction;
+	direction | row | tablo::EDirection::COLUMN;
+	CHECK(direction.get_direction() == tablo::EDirection::COLUMN);
+	CHECK((direction | tablo::render()) == tablo::add_data(row).set_direction(tablo::EDirection::COLUMN).to_string());
+}
+
+TEST_CASE("pipe clone copies settings independently")
+{
+	tablo::Vector2D simple = {tablo::VectorData{"aa", "b"}, tablo::VectorData{"c", "d"}};
+	tablo::Settings original;
+	original | simple | tablo::ESpecialCellsFlag::FIRST_ROW;
+
+	tablo::Settings copy = original | tablo::clone();
+	CHECK(copy.get_table_border() == original.get_table_border());
+	CHECK(copy.get_special_cells() == original.get_special_cells());
+	CHECK((copy | tablo::render()) == (original | tablo::render()));
+	CHECK((copy | tablo::render()) == original.clone().to_string());
+
+	copy | tablo::VectorData{"x"};
+	CHECK((original | tablo::render())
+		  == "┌────┬───┐\n"
+			 "│ \033[1maa\033[0m │ \033[1mb\033[0m │\n"
+			 "╞════╪═══╡\n"
+			 "│ c  │ d │\n"
+			 "└────┴───┘\n");
+}

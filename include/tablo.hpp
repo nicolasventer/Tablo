@@ -136,6 +136,40 @@ namespace tablo
 	// Return default settings that already hold the given 2D data.
 	Settings add_data(const Vector2D& data);
 
+	// Pipe tag. `| render()` calls Settings::to_string().
+	struct render_tag
+	{
+	};
+	// Return the pipe tag that renders a table string.
+	render_tag render();
+
+	// Pipe tag. `| clone()` calls Settings::clone().
+	struct clone_tag
+	{
+	};
+	// Return the pipe tag that copies settings.
+	clone_tag clone();
+
+	// Append one eager or lazy row through `|`.
+	Settings& operator|(Settings& settings, const Vector1D& data);
+	// Append every row of 2D table data through `|`.
+	Settings& operator|(Settings& settings, const Vector2D& data);
+
+	// Combine the given table rules with the current border-rule flags through `|`.
+	Settings& operator|(Settings& settings, EBorderFlag value);
+	// Combine the given flags with the current special-cell flags through `|`.
+	Settings& operator|(Settings& settings, ESpecialCellsFlag value);
+
+	// Set how special cells are highlighted through `|`.
+	Settings& operator|(Settings& settings, ESpecialCellHighlight value);
+	// Set whether 1D data is laid out as a row or a column through `|`.
+	Settings& operator|(Settings& settings, EDirection value);
+
+	// Return a copy of the settings through `| clone()`.
+	Settings operator|(const Settings& settings, clone_tag);
+	// Render the stored data to a table string through `| render()`.
+	std::string operator|(const Settings& settings, render_tag);
+
 	namespace detail
 	{
 
@@ -347,8 +381,7 @@ namespace tablo
 	inline size_t Settings::resolve_data_index(int index) const
 	{
 		if (index == -1) return data_2d_.size();
-		if (index < -1 || static_cast<size_t>(index) > data_2d_.size())
-			throw Error("tablo: add_data index out of range");
+		if (index < -1 || static_cast<size_t>(index) > data_2d_.size()) throw Error("tablo: add_data index out of range");
 		return static_cast<size_t>(index);
 	}
 
@@ -409,6 +442,39 @@ namespace tablo
 		settings.add_data(data);
 		return settings;
 	}
+
+	// Return the pipe tag that renders a table string.
+	inline render_tag render() { return {}; }
+
+	// Return the pipe tag that copies settings.
+	inline clone_tag clone() { return {}; }
+
+	// Append one eager or lazy row through `|`.
+	inline Settings& operator|(Settings& settings, const Vector1D& data) { return settings.add_data(data); }
+
+	// Append every row of 2D table data through `|`.
+	inline Settings& operator|(Settings& settings, const Vector2D& data) { return settings.add_data(data); }
+
+	// Combine the given table rules with the current border-rule flags through `|`.
+	inline Settings& operator|(Settings& settings, EBorderFlag value) { return settings.add_table_border(value); }
+
+	// Combine the given flags with the current special-cell flags through `|`.
+	inline Settings& operator|(Settings& settings, ESpecialCellsFlag value) { return settings.add_special_cells(value); }
+
+	// Set how special cells are highlighted through `|`.
+	inline Settings& operator|(Settings& settings, ESpecialCellHighlight value)
+	{
+		return settings.set_special_cell_highlight(value);
+	}
+
+	// Set whether 1D data is laid out as a row or a column through `|`.
+	inline Settings& operator|(Settings& settings, EDirection value) { return settings.set_direction(value); }
+
+	// Return a copy of the settings through `| clone()`.
+	inline Settings operator|(const Settings& settings, clone_tag) { return settings.clone(); }
+
+	// Render the stored data to a table string through `| render()`.
+	inline std::string operator|(const Settings& settings, render_tag) { return settings.to_string(); }
 
 	// -------------------------------------------------------------------------
 	// Private implementations
