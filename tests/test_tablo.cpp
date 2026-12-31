@@ -346,6 +346,54 @@ TEST_CASE("add_data appends rows")
 	CHECK(tablo::add_data(block).to_string() == tablo::Settings{}.add_data(first).add_data(second).to_string());
 }
 
+TEST_CASE("add_data inserts rows at index")
+{
+	tablo::VectorData first = {"aa", "b"};
+	tablo::VectorData second = {"c", "d"};
+	tablo::VectorData third = {"ee", "f"};
+
+	CHECK(tablo::Settings{}.add_data(second).add_data(first, 0).to_string()
+		  == "┌────┬───┐\n"
+			 "│ aa │ b │\n"
+			 "├────┼───┤\n"
+			 "│ c  │ d │\n"
+			 "└────┴───┘\n");
+
+	CHECK(tablo::Settings{}.add_data(first).add_data(third).add_data(second, 1).to_string()
+		  == "┌────┬───┐\n"
+			 "│ aa │ b │\n"
+			 "├────┼───┤\n"
+			 "│ c  │ d │\n"
+			 "├────┼───┤\n"
+			 "│ ee │ f │\n"
+			 "└────┴───┘\n");
+
+	tablo::Vector2D middle = {tablo::VectorData{"c", "d"}, tablo::VectorData{"ee", "f"}};
+	CHECK(tablo::Settings{}.add_data(first).add_data(tablo::VectorData{"gg", "h"}).add_data(middle, 1).to_string()
+		  == "┌────┬───┐\n"
+			 "│ aa │ b │\n"
+			 "├────┼───┤\n"
+			 "│ c  │ d │\n"
+			 "├────┼───┤\n"
+			 "│ ee │ f │\n"
+			 "├────┼───┤\n"
+			 "│ gg │ h │\n"
+			 "└────┴───┘\n");
+
+	CHECK(tablo::Settings{}.add_data(first).add_data(second, -1).to_string()
+		  == tablo::Settings{}.add_data(first).add_data(second).to_string());
+	CHECK(tablo::Settings{}.add_data(first).add_data(second, 1).to_string()
+		  == tablo::Settings{}.add_data(first).add_data(second).to_string());
+}
+
+TEST_CASE("add_data rejects out-of-range index")
+{
+	tablo::VectorData row = {"aa", "b"};
+	CHECK_THROWS_AS((void)tablo::Settings{}.add_data(row, -2), tablo::Error);
+	CHECK_THROWS_AS((void)tablo::Settings{}.add_data(row, 1), tablo::Error);
+	CHECK_THROWS_AS((void)tablo::Settings{}.add_data(row).add_data(row, 2), tablo::Error);
+}
+
 TEST_CASE("invalid spans throw")
 {
 	tablo::Vector2D leading = {tablo::VectorData{std::nullopt, "x"}};

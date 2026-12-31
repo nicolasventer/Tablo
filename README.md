@@ -99,7 +99,7 @@ settings.add_data(rows);
 std::string table = settings.to_string();
 ```
 
-`add_data` appends rows onto the settings object. `VectorData` is stored as one eager row. `Vector1D` stores one eager or lazy row. Functions run in `to_string()`, so a later call can show updated captured values.
+`add_data` inserts rows onto the settings object. The default `index` of `-1` appends. Pass `0` to insert at the front, or any index up to the current row count to insert before that row. `VectorData` is stored as one eager row. `Vector1D` stores one eager or lazy row. `Vector2D` inserts every row of the block at that index. Functions run in `to_string()`, so a later call can show updated captured values. An index below `-1` or past the current row count throws `tablo::Error`.
 
 `const char*` and `std::string_view` cells are copied when the table is rendered. The pointed-to characters must stay valid until `to_string()`.
 
@@ -191,14 +191,10 @@ namespace tablo
 		Settings& set_special_cell_highlight(ESpecialCellHighlight value);
 		// Set whether 1D data is laid out as a row or a column.
 		Settings& set_direction(EDirection value);
-		// Append eager 1D table data as one row.
-		Settings& add_data(const VectorData& data);
-		// Append one eager or lazy row.
-		Settings& add_data(const Vector1D& data);
-		// Append one lazy row.
-		Settings& add_data(std::function<VectorData()> data);
-		// Append every row of 2D table data.
-		Settings& add_data(const Vector2D& data);
+		// Insert one eager or lazy row. Default index -1 appends.
+		Settings& add_data(const Vector1D& data, int index = -1);
+		// Insert every row of 2D table data. Default index -1 appends.
+		Settings& add_data(const Vector2D& data, int index = -1);
 
 		// Return the current border-rule flags.
 		[[nodiscard]] EBorderFlag get_table_border() const noexcept;

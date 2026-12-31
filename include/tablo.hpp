@@ -100,10 +100,10 @@ namespace tablo
 		Settings& set_special_cell_highlight(ESpecialCellHighlight value);
 		// Set whether 1D data is laid out as a row or a column.
 		Settings& set_direction(EDirection value);
-		// Append eager 1D table data as one row.
-		Settings& add_data(const Vector1D& data);
-		// Append every row of 2D table data.
-		Settings& add_data(const Vector2D& data);
+		// Insert one eager or lazy row. Default index -1 appends.
+		Settings& add_data(const Vector1D& data, int index = -1);
+		// Insert every row of 2D table data. Default index -1 appends.
+		Settings& add_data(const Vector2D& data, int index = -1);
 
 		// Return the current border-rule flags.
 		[[nodiscard]] EBorderFlag get_table_border() const noexcept;
@@ -121,6 +121,9 @@ namespace tablo
 		[[nodiscard]] std::string to_string() const;
 
 	private:
+		// Convert an add_data index into a row position. -1 appends.
+		[[nodiscard]] size_t resolve_data_index(int index) const;
+
 		EBorderFlag table_border_ = EBorderFlag::ALL;
 		ESpecialCellsFlag special_cells_ = ESpecialCellsFlag::NONE;
 		ESpecialCellHighlight special_cell_highlight_ = ESpecialCellHighlight::BOLD;
@@ -340,17 +343,28 @@ namespace tablo
 		return *this;
 	}
 
-	// Append eager 1D table data as one row.
-	inline Settings& Settings::add_data(const Vector1D& data)
+	// Convert an add_data index into a row position. -1 appends.
+	inline size_t Settings::resolve_data_index(int index) const
 	{
-		data_2d_.emplace_back(data);
+		if (index == -1) return data_2d_.size();
+		if (index < -1 || static_cast<size_t>(index) > data_2d_.size())
+			throw Error("tablo: add_data index out of range");
+		return static_cast<size_t>(index);
+	}
+
+	// Insert one eager or lazy row. Default index -1 appends.
+	inline Settings& Settings::add_data(const Vector1D& data, int index)
+	{
+		const auto pos = static_cast<Vector2D::difference_type>(resolve_data_index(index));
+		data_2d_.insert(data_2d_.begin() + pos, data);
 		return *this;
 	}
 
-	// Append every row of 2D table data.
-	inline Settings& Settings::add_data(const Vector2D& data)
+	// Insert every row of 2D table data. Default index -1 appends.
+	inline Settings& Settings::add_data(const Vector2D& data, int index)
 	{
-		data_2d_.insert(data_2d_.end(), data.begin(), data.end());
+		const auto pos = static_cast<Vector2D::difference_type>(resolve_data_index(index));
+		data_2d_.insert(data_2d_.begin() + pos, data.begin(), data.end());
 		return *this;
 	}
 
