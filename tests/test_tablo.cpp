@@ -4,6 +4,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include <tablo.hpp>
 
@@ -679,4 +680,213 @@ TEST_CASE("pipe clone copies settings independently")
 			 "╞════╪═══╡\n"
 			 "│ c  │ d │\n"
 			 "└────┴───┘\n");
+}
+
+TEST_CASE("default alignment is left")
+{
+	tablo::Vector2D rows = {tablo::VectorData{"Item", "Qty"}, tablo::VectorData{"A", "1"}};
+	CHECK(tablo::Settings{}.get_align() == tablo::EAlign::LEFT);
+	CHECK(tablo::Settings{}.get_align(0) == tablo::EAlign::LEFT);
+	CHECK(tablo::Settings{}.add_data(rows).to_string()
+		  == "┌──────┬─────┐\n"
+			 "│ Item │ Qty │\n"
+			 "├──────┼─────┤\n"
+			 "│ A    │ 1   │\n"
+			 "└──────┴─────┘\n");
+}
+
+TEST_CASE("table-wide center and right alignment")
+{
+	tablo::Vector2D rows = {tablo::VectorData{"Item", "Qty"}, tablo::VectorData{"A", "1"}};
+
+	CHECK(tablo::Settings{}.set_align(tablo::EAlign::RIGHT).add_data(rows).to_string()
+		  == "┌──────┬─────┐\n"
+			 "│ Item │ Qty │\n"
+			 "├──────┼─────┤\n"
+			 "│    A │   1 │\n"
+			 "└──────┴─────┘\n");
+
+	CHECK(tablo::Settings{}.set_align(tablo::EAlign::CENTER).add_data(rows).to_string()
+		  == "┌──────┬─────┐\n"
+			 "│ Item │ Qty │\n"
+			 "├──────┼─────┤\n"
+			 "│  A   │  1  │\n"
+			 "└──────┴─────┘\n");
+}
+
+TEST_CASE("column alignment overrides the table default")
+{
+	tablo::Vector2D rows = {tablo::VectorData{"Item", "Qty"}, tablo::VectorData{"A", "1"}};
+
+	CHECK(tablo::Settings{}.set_align(tablo::EAlign::RIGHT, 1).add_data(rows).to_string()
+		  == "┌──────┬─────┐\n"
+			 "│ Item │ Qty │\n"
+			 "├──────┼─────┤\n"
+			 "│ A    │   1 │\n"
+			 "└──────┴─────┘\n");
+
+	CHECK(tablo::Settings{}.set_align(tablo::EAlign::CENTER).set_align(tablo::EAlign::RIGHT, 0).add_data(rows).to_string()
+		  == "┌──────┬─────┐\n"
+			 "│ Item │ Qty │\n"
+			 "├──────┼─────┤\n"
+			 "│    A │  1  │\n"
+			 "└──────┴─────┘\n");
+
+	CHECK(tablo::Settings{}.set_align(tablo::EAlign::CENTER).set_align(tablo::EAlign::RIGHT, 0).get_align(0)
+		  == tablo::EAlign::RIGHT);
+	CHECK(tablo::Settings{}.set_align(tablo::EAlign::CENTER).set_align(tablo::EAlign::RIGHT, 0).get_align(1)
+		  == tablo::EAlign::CENTER);
+}
+
+TEST_CASE("nullopt removes a column override and resets the default")
+{
+	tablo::Vector2D rows = {tablo::VectorData{"Item", "Qty"}, tablo::VectorData{"A", "1"}};
+
+	CHECK(tablo::Settings{}.set_align(tablo::EAlign::RIGHT, 1).set_align(std::nullopt, 1).add_data(rows).to_string()
+		  == "┌──────┬─────┐\n"
+			 "│ Item │ Qty │\n"
+			 "├──────┼─────┤\n"
+			 "│ A    │ 1   │\n"
+			 "└──────┴─────┘\n");
+
+	CHECK(tablo::Settings{}.set_align(tablo::EAlign::RIGHT).set_align(std::nullopt).get_align() == tablo::EAlign::LEFT);
+	CHECK(tablo::Settings{}.set_align(tablo::EAlign::RIGHT).set_align(std::nullopt).add_data(rows).to_string()
+		  == "┌──────┬─────┐\n"
+			 "│ Item │ Qty │\n"
+			 "├──────┼─────┤\n"
+			 "│ A    │ 1   │\n"
+			 "└──────┴─────┘\n");
+}
+
+TEST_CASE("vector set_align replaces column overrides and keeps the default")
+{
+	tablo::Vector2D rows = {tablo::VectorData{"Item", "Qty"}, tablo::VectorData{"A", "1"}};
+	const std::vector<std::optional<tablo::EAlign>> aligns = {std::nullopt, tablo::EAlign::RIGHT};
+
+	tablo::Settings settings;
+	settings.set_align(tablo::EAlign::CENTER).set_align(tablo::EAlign::RIGHT, 0).set_align(aligns);
+
+	CHECK(settings.get_align() == tablo::EAlign::CENTER);
+	CHECK(settings.get_align(0) == tablo::EAlign::CENTER);
+	CHECK(settings.get_align(1) == tablo::EAlign::RIGHT);
+	CHECK(settings.add_data(rows).to_string()
+		  == "┌──────┬─────┐\n"
+			 "│ Item │ Qty │\n"
+			 "├──────┼─────┤\n"
+			 "│  A   │   1 │\n"
+			 "└──────┴─────┘\n");
+}
+
+TEST_CASE("pipe sets alignment")
+{
+	tablo::Vector2D rows = {tablo::VectorData{"Item", "Qty"}, tablo::VectorData{"A", "1"}};
+	const std::vector<std::optional<tablo::EAlign>> aligns = {tablo::EAlign::RIGHT, std::nullopt};
+
+	tablo::Settings centered;
+	centered | tablo::EAlign::CENTER | rows;
+	CHECK(centered.get_align() == tablo::EAlign::CENTER);
+	CHECK((centered | tablo::render()) == tablo::Settings{}.set_align(tablo::EAlign::CENTER).add_data(rows).to_string());
+
+	tablo::Settings columns;
+	columns | aligns | rows;
+	CHECK(columns.get_align(0) == tablo::EAlign::RIGHT);
+	CHECK(columns.get_align(1) == tablo::EAlign::LEFT);
+	CHECK((columns | tablo::render())
+		  == "┌──────┬─────┐\n"
+			 "│ Item │ Qty │\n"
+			 "├──────┼─────┤\n"
+			 "│    A │ 1   │\n"
+			 "└──────┴─────┘\n");
+}
+
+TEST_CASE("colspan uses the origin column alignment")
+{
+	tablo::Vector2D span = {tablo::VectorData{"Name", "Value", std::nullopt}, tablo::VectorData{"pi", "3.14", "approx"}};
+	CHECK(tablo::Settings{}.set_align(tablo::EAlign::RIGHT, 1).add_data(span).to_string()
+		  == "┌──────┬───────────────┐\n"
+			 "│ Name │         Value │\n"
+			 "├──────┼──────┬────────┤\n"
+			 "│ pi   │ 3.14 │ approx │\n"
+			 "└──────┴──────┴────────┘\n");
+}
+
+TEST_CASE("multiline and wide characters follow alignment")
+{
+	tablo::Vector2D news = {tablo::VectorData{"Name"}, tablo::VectorData{"a\nb"}};
+	CHECK(tablo::Settings{}.set_align(tablo::EAlign::RIGHT).add_data(news).to_string()
+		  == "┌──────┐\n"
+			 "│ Name │\n"
+			 "├──────┤\n"
+			 "│    a │\n"
+			 "│    b │\n"
+			 "└──────┘\n");
+
+	CHECK(tablo::Settings{}.set_align(tablo::EAlign::CENTER).add_data(news).to_string()
+		  == "┌──────┐\n"
+			 "│ Name │\n"
+			 "├──────┤\n"
+			 "│  a   │\n"
+			 "│  b   │\n"
+			 "└──────┘\n");
+
+	tablo::Vector2D wide = {tablo::VectorData{"Name"}, tablo::VectorData{"表"}};
+	CHECK(tablo::Settings{}.set_align(tablo::EAlign::RIGHT).add_data(wide).to_string()
+		  == "┌──────┐\n"
+			 "│ Name │\n"
+			 "├──────┤\n"
+			 "│   表 │\n"
+			 "└──────┘\n");
+
+	CHECK(tablo::Settings{}.set_align(tablo::EAlign::CENTER).add_data(wide).to_string()
+		  == "┌──────┐\n"
+			 "│ Name │\n"
+			 "├──────┤\n"
+			 "│  表  │\n"
+			 "└──────┘\n");
+}
+
+TEST_CASE("1D column mode uses column 0 alignment")
+{
+	tablo::VectorData values = {"Name", "A"};
+	CHECK(tablo::add_data(values).set_direction(tablo::EDirection::COLUMN).set_align(tablo::EAlign::RIGHT, 0).to_string()
+		  == "┌──────┐\n"
+			 "│ Name │\n"
+			 "├──────┤\n"
+			 "│    A │\n"
+			 "└──────┘\n");
+
+	CHECK(tablo::add_data(values).set_direction(tablo::EDirection::COLUMN).set_align(tablo::EAlign::RIGHT, 1).to_string()
+		  == "┌──────┐\n"
+			 "│ Name │\n"
+			 "├──────┤\n"
+			 "│ A    │\n"
+			 "└──────┘\n");
+}
+
+TEST_CASE("clone copies alignment independently")
+{
+	tablo::Vector2D rows = {tablo::VectorData{"Item", "Qty"}, tablo::VectorData{"A", "1"}};
+	tablo::Settings original;
+	original.set_align(tablo::EAlign::CENTER).set_align(tablo::EAlign::RIGHT, 1).add_data(rows);
+
+	tablo::Settings copy = original.clone();
+	CHECK(copy.get_align() == tablo::EAlign::CENTER);
+	CHECK(copy.get_align(1) == tablo::EAlign::RIGHT);
+	CHECK(copy.to_string() == original.to_string());
+
+	copy.set_align(tablo::EAlign::LEFT).set_align(std::nullopt, 1);
+	CHECK(original.get_align() == tablo::EAlign::CENTER);
+	CHECK(original.get_align(1) == tablo::EAlign::RIGHT);
+	CHECK(original.to_string()
+		  == "┌──────┬─────┐\n"
+			 "│ Item │ Qty │\n"
+			 "├──────┼─────┤\n"
+			 "│  A   │   1 │\n"
+			 "└──────┴─────┘\n");
+}
+
+TEST_CASE("set_align and get_align reject an index below -1")
+{
+	CHECK_THROWS_AS((void)tablo::Settings{}.set_align(tablo::EAlign::RIGHT, -2), tablo::Error);
+	CHECK_THROWS_AS((void)tablo::Settings{}.get_align(-2), tablo::Error);
 }

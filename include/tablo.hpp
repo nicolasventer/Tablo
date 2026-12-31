@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <optional>
 #include <sstream>
 #include <stdexcept>
@@ -69,6 +70,13 @@ namespace tablo
 		COLUMN
 	};
 
+	enum class EAlign : uint8_t
+	{
+		LEFT,
+		CENTER,
+		RIGHT
+	};
+
 	using CellValue = std::variant<bool, int, float, double, size_t, uint32_t, const char*, std::string, std::string_view>;
 	using CellData = std::optional<CellValue>;
 	using VectorData = std::vector<CellData>;
@@ -85,8 +93,8 @@ namespace tablo
 	class Settings
 	{
 	public:
-		// Create settings with default borders, direction, and empty data.
-		Settings() noexcept;
+		// Create settings with default borders, direction, alignment, and empty data.
+		Settings();
 
 		// Combine the given table rules with the current border-rule flags.
 		Settings& add_table_border(EBorderFlag value);
@@ -100,6 +108,11 @@ namespace tablo
 		Settings& set_special_cell_highlight(ESpecialCellHighlight value);
 		// Set whether 1D data is laid out as a row or a column.
 		Settings& set_direction(EDirection value);
+		// Set alignment for one column, or the table default when index is -1.
+		// `nullopt` removes a column override. `nullopt` at -1 resets the default to LEFT.
+		Settings& set_align(std::optional<EAlign> value, int index = -1);
+		// Replace every column override. `nullopt` leaves that column on the table default.
+		Settings& set_align(const std::vector<std::optional<EAlign>>& values);
 		// Insert one eager or lazy row. Default index -1 appends.
 		Settings& add_data(const Vector1D& data, int index = -1);
 		// Insert every row of 2D table data. Default index -1 appends.
@@ -113,6 +126,8 @@ namespace tablo
 		[[nodiscard]] ESpecialCellHighlight get_special_cell_highlight() const noexcept;
 		// Return the current 1D layout direction.
 		[[nodiscard]] EDirection get_direction() const noexcept;
+		// Return the alignment for a column, or the table default when index is -1.
+		[[nodiscard]] EAlign get_align(int index = -1) const;
 
 		// Return a copy of the current settings.
 		[[nodiscard]] Settings clone() const;
@@ -128,6 +143,7 @@ namespace tablo
 		ESpecialCellsFlag special_cells_ = ESpecialCellsFlag::NONE;
 		ESpecialCellHighlight special_cell_highlight_ = ESpecialCellHighlight::BOLD;
 		EDirection direction_ = EDirection::ROW;
+		std::map<int, EAlign> align_{{-1, EAlign::LEFT}};
 		Vector2D data_2d_;
 	};
 
@@ -164,6 +180,10 @@ namespace tablo
 	Settings& operator|(Settings& settings, ESpecialCellHighlight value);
 	// Set whether 1D data is laid out as a row or a column through `|`.
 	Settings& operator|(Settings& settings, EDirection value);
+	// Set the default table alignment through `|`.
+	Settings& operator|(Settings& settings, EAlign value);
+	// Replace every column alignment override through `|`.
+	Settings& operator|(Settings& settings, const std::vector<std::optional<EAlign>>& values);
 
 	// Return a copy of the settings through `| clone()`.
 	Settings operator|(const Settings& settings, clone_tag);
@@ -213,9 +233,9 @@ namespace tablo
 		size_t display_width(std::string_view text);
 		// Split cell text on `\n` and drop `\r`.
 		std::vector<std::string> split_lines(const std::string& text);
-		// Left-align `text` in a field of `width` columns, with one space of horizontal padding.
+		// Align `text` in a field of `width` columns, with one space of horizontal padding.
 		// Apply `highlight` to non-empty text after measuring its unstyled display width.
-		std::string pad_line(std::string_view text, size_t width, ESpecialCellHighlight highlight);
+		std::string pad_line(std::string_view text, size_t width, ESpecialCellHighlight highlight, EAlign align);
 		// Convert one cell value to display text.
 		std::string cell_text(const CellData& cell);
 		// Evaluate a lazy row, or return the stored eager row.
@@ -332,8 +352,8 @@ namespace tablo
 			static_cast<uint8_t>(lhs) | static_cast<uint8_t>(rhs));
 	}
 
-	// Create settings with default borders, direction, and empty data.
-	inline Settings::Settings() noexcept = default;
+	// Create settings with default borders, direction, alignment, and empty data.
+	inline Settings::Settings() = default;
 
 	// Combine the given table rules with the current border-rule flags.
 	inline Settings& Settings::add_table_border(EBorderFlag value)
@@ -377,6 +397,34 @@ namespace tablo
 		return *this;
 	}
 
+	// Set alignment for one column, or the table default when index is -1.
+	// `nullopt` removes a column override. `nullopt` at -1 resets the default to LEFT.
+	inline Settings& Settings::set_align(std::optional<EAlign> value, int index)
+	{
+		if (index < -1) throw Error("tablo: set_align index out of range");
+		if (value.has_value()) align_[index] = *value;
+		else if (index == -1) align_[-1] = EAlign::LEFT;
+		else align_.erase(index);
+		return *this;
+	}
+
+	// Replace every column override. `nullopt` leaves that column on the table default.
+	inline Settings& Settings::set_align(const std::vector<std::optional<EAlign>>& values)
+	{
+		for (auto it = align_.begin(); it != align_.end();)
+		{
+			if (it->first >= 0) it = align_.erase(it);
+			else ++it;
+		}
+		int index = 0;
+		for (const std::optional<EAlign>& value : values)
+		{
+			if (value.has_value()) align_[index] = *value;
+			++index;
+		}
+		return *this;
+	}
+
 	// Convert an add_data index into a row position. -1 appends.
 	inline size_t Settings::resolve_data_index(int index) const
 	{
@@ -412,6 +460,20 @@ namespace tablo
 
 	// Return the current 1D layout direction.
 	inline EDirection Settings::get_direction() const noexcept { return direction_; }
+
+	// Return the alignment for a column, or the table default when index is -1.
+	inline EAlign Settings::get_align(int index) const
+	{
+		if (index < -1) throw Error("tablo: get_align index out of range");
+		if (index >= 0)
+		{
+			const auto found = align_.find(index);
+			if (found != align_.end()) return found->second;
+		}
+		const auto fallback = align_.find(-1);
+		if (fallback != align_.end()) return fallback->second;
+		return EAlign::LEFT;
+	}
 
 	// Return a copy of the current settings.
 	inline Settings Settings::clone() const { return *this; }
@@ -469,6 +531,15 @@ namespace tablo
 
 	// Set whether 1D data is laid out as a row or a column through `|`.
 	inline Settings& operator|(Settings& settings, EDirection value) { return settings.set_direction(value); }
+
+	// Set the default table alignment through `|`.
+	inline Settings& operator|(Settings& settings, EAlign value) { return settings.set_align(value); }
+
+	// Replace every column alignment override through `|`.
+	inline Settings& operator|(Settings& settings, const std::vector<std::optional<EAlign>>& values)
+	{
+		return settings.set_align(values);
+	}
 
 	// Return a copy of the settings through `| clone()`.
 	inline Settings operator|(const Settings& settings, clone_tag) { return settings.clone(); }
@@ -615,11 +686,37 @@ namespace tablo
 			return lines;
 		}
 
-		// Left-align `text` in a field of `width` columns, with one space of horizontal padding.
+		// Align `text` in a field of `width` columns, with one space of horizontal padding.
 		// Apply `highlight` to non-empty text after measuring its unstyled display width.
-		inline std::string pad_line(std::string_view text, size_t width, ESpecialCellHighlight highlight)
+		inline std::string pad_line(std::string_view text, size_t width, ESpecialCellHighlight highlight, EAlign align)
 		{
-			std::string out(PADDING_X, ' ');
+			const auto text_width = display_width(text);
+			const auto min_used = PADDING_X + text_width;
+			size_t left_spaces = PADDING_X;
+			size_t right_spaces = 0;
+			if (min_used < width)
+			{
+				const auto remaining = width - min_used;
+				const auto extra = remaining > PADDING_X ? remaining - PADDING_X : 0;
+				const auto right_pad = remaining > PADDING_X ? PADDING_X : remaining;
+				switch (align)
+				{
+				case EAlign::LEFT: right_spaces = extra + right_pad; break;
+				case EAlign::CENTER:
+				{
+					const auto left_extra = extra / 2;
+					left_spaces = PADDING_X + left_extra;
+					right_spaces = (extra - left_extra) + right_pad;
+					break;
+				}
+				case EAlign::RIGHT:
+					left_spaces = PADDING_X + extra;
+					right_spaces = right_pad;
+					break;
+				}
+			}
+
+			std::string out(left_spaces, ' ');
 			if (!text.empty())
 			{
 				switch (highlight)
@@ -631,8 +728,7 @@ namespace tablo
 			}
 			out.append(text);
 			if (!text.empty() && highlight != ESpecialCellHighlight::NONE) out += "\033[0m";
-			const auto used = PADDING_X + display_width(text);
-			if (used < width) out.append(width - used, ' ');
+			out.append(right_spaces, ' ');
 			return out;
 		}
 
@@ -1150,7 +1246,8 @@ namespace tablo
 			const std::string& txt = offset < layout.cell_lines[index].size() ? layout.cell_lines[index][offset] : empty;
 			const ESpecialCellHighlight highlight
 				= cell_is_special(grid, settings, cell) ? settings.get_special_cell_highlight() : ESpecialCellHighlight::NONE;
-			out += pad_line(txt, spanned_width(layout, settings, cell), highlight);
+			const EAlign align = settings.get_align(static_cast<int>(cell.col));
+			out += pad_line(txt, spanned_width(layout, settings, cell), highlight, align);
 		}
 
 		// Draw a top or bottom outer border line.

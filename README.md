@@ -16,6 +16,7 @@ You fill `VectorData`, `Vector1D`, or `Vector2D`, configure a fluent `Settings` 
 - Special first or last rows or columns through `ESpecialCellsFlag`, with double-line inner edges and optional highlighting
 - Special-cell highlighting through `ESpecialCellHighlight` (`NONE`, `BOLD`, or `UNDERLINE`; default `BOLD`)
 - 1D layout as a row or a column through `EDirection`
+- Column alignment through `EAlign` (`LEFT`, `CENTER`, or `RIGHT`; default `LEFT`)
 - Pipe syntax with `|` to append data, add flags, set exclusive options, clone, and render
 
 ## Examples
@@ -115,7 +116,9 @@ std::string table = settings.to_string();
 
 `add_data` inserts rows onto the settings object. The default `index` of `-1` appends. Pass `0` to insert at the front, or any index up to the current row count to insert before that row. `VectorData` is stored as one eager row. `Vector1D` stores one eager or lazy row. `Vector2D` inserts every row of the block at that index. Functions run in `to_string()`, so a later call can show updated captured values. An index below `-1` or past the current row count throws `tablo::Error`.
 
-`|` is the pipe form of the same operations on a named `Settings` object. `|` with a row or `Vector2D` always appends. Indexed insert stays on `add_data(data, index)`. `|` with `EBorderFlag` or `ESpecialCellsFlag` calls the matching `add_*` method. `|` with `ESpecialCellHighlight` or `EDirection` calls the matching `set_*` method. `| clone()` returns a copy. `| render()` returns the same string as `to_string()`.
+`set_align` stores column alignment in a map. Index `-1` is the table default. A non-negative index overrides that column. `std::nullopt` removes a column override so the column falls back to the default. `std::nullopt` at `-1` resets the default to `LEFT`. The vector overload clears every column override, keeps the default, then applies each listed index. A colspan uses the origin column.
+
+`|` is the pipe form of the same operations on a named `Settings` object. `|` with a row or `Vector2D` always appends. Indexed insert stays on `add_data(data, index)`. `|` with `EBorderFlag` or `ESpecialCellsFlag` calls the matching `add_*` method. `|` with `ESpecialCellHighlight`, `EDirection`, or `EAlign` calls the matching `set_*` method. `|` with `std::vector<std::optional<EAlign>>` calls the vector `set_align` overload. `| clone()` returns a copy. `| render()` returns the same string as `to_string()`.
 
 `const char*` and `std::string_view` cells are copied when the table is rendered. The pointed-to characters must stay valid until `to_string()`.
 
@@ -175,6 +178,13 @@ namespace tablo
 		COLUMN
 	};
 
+	enum class EAlign : uint8_t
+	{
+		LEFT,
+		CENTER,
+		RIGHT
+	};
+
 	using CellValue = std::variant<bool, int, float, double, size_t, uint32_t, const char*, std::string, std::string_view>;
 	using CellData = std::optional<CellValue>;
 	using VectorData = std::vector<CellData>;
@@ -191,9 +201,9 @@ namespace tablo
 	class Settings
 	{
 	public:
-		// Create settings with default borders, direction, and empty data.
-		// Defaults: EBorderFlag::ALL, ESpecialCellsFlag::NONE, ESpecialCellHighlight::BOLD, EDirection::ROW.
-		Settings() noexcept;
+		// Create settings with default borders, direction, alignment, and empty data.
+		// Defaults: EBorderFlag::ALL, ESpecialCellsFlag::NONE, ESpecialCellHighlight::BOLD, EDirection::ROW, EAlign::LEFT.
+		Settings();
 
 		// Combine the given table rules with the current border-rule flags.
 		Settings& add_table_border(EBorderFlag value);
@@ -207,6 +217,11 @@ namespace tablo
 		Settings& set_special_cell_highlight(ESpecialCellHighlight value);
 		// Set whether 1D data is laid out as a row or a column.
 		Settings& set_direction(EDirection value);
+		// Set alignment for one column, or the table default when index is -1.
+		// `nullopt` removes a column override. `nullopt` at -1 resets the default to LEFT.
+		Settings& set_align(std::optional<EAlign> value, int index = -1);
+		// Replace every column override. `nullopt` leaves that column on the table default.
+		Settings& set_align(const std::vector<std::optional<EAlign>>& values);
 		// Insert one eager or lazy row. Default index -1 appends.
 		Settings& add_data(const Vector1D& data, int index = -1);
 		// Insert every row of 2D table data. Default index -1 appends.
@@ -220,6 +235,8 @@ namespace tablo
 		[[nodiscard]] ESpecialCellHighlight get_special_cell_highlight() const noexcept;
 		// Return the current 1D layout direction.
 		[[nodiscard]] EDirection get_direction() const noexcept;
+		// Return the alignment for a column, or the table default when index is -1.
+		[[nodiscard]] EAlign get_align(int index = -1) const;
 
 		// Return a copy of the current settings.
 		[[nodiscard]] Settings clone() const;
@@ -255,6 +272,10 @@ namespace tablo
 	Settings& operator|(Settings& settings, ESpecialCellHighlight value);
 	// Set whether 1D data is laid out as a row or a column through `|`.
 	Settings& operator|(Settings& settings, EDirection value);
+	// Set the default table alignment through `|`.
+	Settings& operator|(Settings& settings, EAlign value);
+	// Replace every column alignment override through `|`.
+	Settings& operator|(Settings& settings, const std::vector<std::optional<EAlign>>& values);
 
 	// Return a copy of the settings through `| clone()`.
 	Settings operator|(const Settings& settings, clone_tag);
